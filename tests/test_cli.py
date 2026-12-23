@@ -1,4 +1,4 @@
-"""The command dreame-status with a simulated cloud."""
+"""The commands dreame-status and dreame-control with a simulated cloud."""
 
 import contextlib
 import io
@@ -33,16 +33,17 @@ class CliTest(unittest.TestCase):
         for patcher in (
             mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": folder.name}),
             mock.patch.object(cli, "DreameCloud", cloud),
+            mock.patch.object(cli, "SETTLE_SECONDS", 0),
             mock.patch.object(cli.getpass, "getpass", self.getpass),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def run_cli(self, *args):
-        """Run the command; returns exit code, stdout and stderr."""
+    def run_cli(self, *args, command=cli.main):
+        """Run a command; returns exit code, stdout and stderr."""
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.main(list(args))
+            code = command(list(args))
         return code, out.getvalue(), err.getvalue()
 
     def test_text(self):
@@ -84,6 +85,27 @@ class CliTest(unittest.TestCase):
         code, out, _ = self.run_cli("--user", "a@example.org")
         self.assertEqual(code, 3)
         self.assertIn("not reachable", out)
+
+    def control(self, *args):
+        """Run dreame-control; returns exit code, stdout and stderr."""
+        return self.run_cli("--user", "a@example.org", *args, command=cli.control_main)
+
+    def test_control(self):
+        """The command is sent and the state is shown."""
+        code, out, _ = self.control("locate")
+        self.assertEqual((code, self.server.actions), (0, [(7, 1)]))
+        self.assertIn("State: charging completed", out)
+
+    def test_control_errors(self):
+        """Wrong names send nothing; unclear and refused have their own codes."""
+        self.assertEqual(self.control("start", "--vacuum", "Other")[0], 3)
+        self.assertEqual(self.server.actions, [])
+        self.server.action_answer = httpx.ReadTimeout("x")
+        self.assertEqual(self.control("start")[0], 4)
+        self.server.action_answer = {"code": 1}
+        self.assertEqual(self.control("start", "--vacuum", "Robbi")[0], 1)
+        with self.assertRaises(SystemExit):
+            self.control("fly")
 
 
 if __name__ == "__main__":

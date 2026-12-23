@@ -134,6 +134,20 @@ def headers(username: str, visitor: str, session: Session | None, content_type: 
     return result
 
 
+def action_params(did: str, siid: int, aiid: int) -> dict[str, Any]:
+    """Build the parameters of a command for the robot.
+
+    Args:
+        did: Device id.
+        siid: Service id, see codes.ACTION_IDS.
+        aiid: Action id, see codes.ACTION_IDS.
+
+    Returns:
+        Parameters of the method "action".
+    """
+    return {"did": did, "siid": siid, "aiid": aiid, "in": []}
+
+
 def password_body(username: str, password: str) -> str:
     """Build the body of a login with password.
 

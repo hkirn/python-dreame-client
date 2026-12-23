@@ -12,11 +12,13 @@ from typing import Any, Callable
 
 import httpx
 
-from . import protocol
+from . import codes, protocol
 from .errors import (
     AuthError,
+    CommandError,
     DeviceUnavailableError,
     NoConnectionError,
+    NotConfirmedError,
     RateLimitedError,
     RequestError,
     ServerError,
@@ -34,7 +36,7 @@ RETRY_DELAYS = (0.5, 1.0)
 
 
 class DreameCloud:
-    """Access to the robots of one Dreamehome account (read-only).
+    """Access to the robots of one Dreamehome account.
 
     Use it as ``async with DreameCloud(...) as cloud``. The client logs in when
     needed and renews the tokens by itself.
@@ -173,17 +175,18 @@ class DreameCloud:
 
     # ---- requests --------------------------------------------------------
     async def _post(
-        self, path: str, body: str | None, content_type: str, session: Session | None
+        self, path: str, body: str | None, content_type: str, session: Session | None,
+        repeat: bool = True,
     ) -> httpx.Response:
-        """Send a request, repeating it after temporary failures.
-
-        Only for requests that may be repeated without harm (login, reading).
+        """Send a request.
 
         Args:
             path: Path starting with "/".
             body: Body or None.
             content_type: protocol.FORM or protocol.JSON.
             session: Session for the headers, None for the login.
+            repeat: Repeat it after temporary failures. False for commands: the robot
+                may have received the first one.
 
         Returns:
             Answer with any HTTP status except the ones reported as error.
@@ -193,7 +196,7 @@ class DreameCloud:
             RateLimitedError: HTTP 429.
         """
         headers = protocol.headers(self._username, self._visitor, session, content_type)
-        for delay in (*RETRY_DELAYS, None):
+        for delay in (*(RETRY_DELAYS if repeat else ()), None):
             try:
                 response = await self._http.post(path, content=body, headers=headers)
             except httpx.TransportError as ex:
@@ -207,12 +210,16 @@ class DreameCloud:
             await asyncio.sleep(delay)
         raise AssertionError("unreachable")
 
-    async def _call(self, path: str, params: dict[str, Any] | None = None) -> Any:
+    async def _call(
+        self, path: str, params: dict[str, Any] | None = None, repeat: bool = True
+    ) -> Any:
         """Call an API function, logging in before if necessary.
 
         Args:
             path: Path starting with "/".
             params: Parameters without signature or None.
+            repeat: See :meth:`_post`. A request refused because of the session is
+                repeated in any case, it did not reach the robot.
 
         Returns:
             Field "data" of the answer, may be None.
@@ -228,7 +235,7 @@ class DreameCloud:
             if params is not None:
                 signed = protocol.sign(params, int(time.time() * 1000))
                 body = json.dumps(signed, separators=(",", ":"))
-            response = await self._post(path, body, protocol.JSON, session)
+            response = await self._post(path, body, protocol.JSON, session, repeat)
             if response.status_code != 401:
                 break
             if attempt == 2:
@@ -287,6 +294,22 @@ class DreameCloud:
                     values[key] = item["value"]
         return values
 
+    def _message(self, device: Device, method: str, params: Any) -> tuple[str, dict[str, Any]]:
+        """Build a request that the cloud passes on to a robot.
+
+        Args:
+            device: The robot.
+            method: Method name of the robot.
+            params: Parameters of the method.
+
+        Returns:
+            Path and parameters for :meth:`_call`.
+        """
+        self._request_id += 1
+        common = {"did": device.id, "id": self._request_id}
+        return (protocol.command_path(device.bind_domain),
+                {**common, "data": {**common, "method": method, "params": params}})
+
     async def _send(self, device: Device, method: str, params: Any) -> Any:
         """Pass a reading request on to the robot.
 
@@ -303,12 +326,7 @@ class DreameCloud:
             DeviceUnavailableError: The robot did not answer, also not the second time.
         """
         for _ in range(2):
-            self._request_id += 1
-            common = {"did": device.id, "id": self._request_id}
-            data = await self._call(
-                protocol.command_path(device.bind_domain),
-                {**common, "data": {**common, "method": method, "params": params}},
-            )
+            data = await self._call(*self._message(device, method, params))
             if data and data.get("result") is not None:
                 return data["result"]
         raise DeviceUnavailableError("the robot did not answer")
@@ -327,6 +345,91 @@ class DreameCloud:
             DreameError: Any other failure.
         """
         return parse_status(device.model, await self.get_properties(device, status_keys()))
+
+    # ---- commands --------------------------------------------------------
+    async def start(self, device: Device) -> None:
+        """Start cleaning everything or continue a paused cleaning.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            CommandError: The robot refused the command.
+            NotConfirmedError: It is unknown whether the robot got the command.
+            DreameError: The command was not sent.
+        """
+        await self._command(device, "START")
+
+    async def pause(self, device: Device) -> None:
+        """Pause the cleaning; :meth:`start` continues it.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            DreameError: As for :meth:`start`.
+        """
+        await self._command(device, "PAUSE")
+
+    async def stop(self, device: Device) -> None:
+        """End the cleaning. The robot stays where it is.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            DreameError: As for :meth:`start`.
+        """
+        await self._command(device, "STOP")
+
+    async def return_to_dock(self, device: Device) -> None:
+        """End the cleaning and send the robot to its station.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            DreameError: As for :meth:`start`.
+        """
+        await self._command(device, "CHARGE")
+
+    async def locate(self, device: Device) -> None:
+        """Let the robot make a sound; it does not move.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            DreameError: As for :meth:`start`.
+        """
+        await self._command(device, "LOCATE")
+
+    async def _command(self, device: Device, action: str) -> None:
+        """Send a command exactly once.
+
+        Args:
+            device: Robot that receives it.
+            action: Name from codes.ACTION_IDS.
+
+        Raises:
+            CommandError: The robot refused the command.
+            NotConfirmedError: No usable answer after sending.
+            DreameError: Failure before sending, or the cloud reported an error.
+        """
+        await self.login()      # its failures happen before the command is sent
+        params = protocol.action_params(device.id, *codes.ACTION_IDS[action])
+        try:
+            data = await self._call(*self._message(device, "action", params), repeat=False)
+        except RateLimitedError:
+            raise
+        except (NoConnectionError, ServerError) as ex:
+            raise NotConfirmedError(f"no confirmation from the robot: {ex}") from ex
+        result = data.get("result") if isinstance(data, dict) else None
+        if not isinstance(result, dict) or "code" not in result:
+            raise NotConfirmedError("the robot did not confirm the command")
+        if result["code"] != 0:
+            raise CommandError(f"the robot refused the command (code {result['code']})",
+                               result["code"])
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:

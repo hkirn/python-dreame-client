@@ -10,9 +10,11 @@ import httpx
 
 from dreame_cloud import (
     AuthError,
+    CommandError,
     DeviceUnavailableError,
     DreameCloud,
     NoConnectionError,
+    NotConfirmedError,
     RateLimitedError,
     RequestError,
     Session,
@@ -37,6 +39,8 @@ class FakeServer:
         self.failures = []          # answers or exceptions sent before the normal ones
         self.command = None         # replacement for the answer of the robot
         self.batches = []
+        self.actions = []           # (siid, aiid) of received commands
+        self.action_answer = {"code": 0}
 
     def __call__(self, request):
         """Answer a request."""
@@ -58,7 +62,14 @@ class FakeServer:
             ]}}})
         assert request.url.path == "/dreame-iot-com-10000/device/sendCommand"
         body = json.loads(request.content)
-        assert body["sign"] and body["data"]["method"] == "get_properties"
+        assert body["sign"]
+        if body["data"]["method"] == "action":
+            params = body["data"]["params"]
+            self.actions.append((params["siid"], params["aiid"]))
+            if isinstance(self.action_answer, Exception):
+                raise self.action_answer
+            return httpx.Response(200, json={"code": 0, "data": {"result": self.action_answer}})
+        assert body["data"]["method"] == "get_properties"
         if self.command:
             return self.command
         wanted = body["data"]["params"]
@@ -177,6 +188,48 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RequestError) as caught:
             await cloud.get_status(device)
         self.assertEqual(caught.exception.code, 123)
+
+    async def test_commands(self):
+        """Every command sends its action once."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        for command in (cloud.start, cloud.pause, cloud.stop, cloud.return_to_dock, cloud.locate):
+            await command(device)
+        self.assertEqual(self.server.actions, [(2, 1), (2, 2), (4, 2), (3, 1), (7, 1)])
+
+    async def test_command_is_not_repeated(self):
+        """After a timeout or 503 it is unclear whether the robot got the command."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        self.server.action_answer = httpx.ReadTimeout("x")
+        with self.assertRaises(NotConfirmedError):
+            await cloud.start(device)
+        self.assertEqual(len(self.server.actions), 1)
+        self.server.action_answer = None
+        with self.assertRaises(NotConfirmedError):
+            await cloud.start(device)
+        self.assertEqual(len(self.server.actions), 2)
+        self.server.failures = [httpx.Response(503)]
+        with self.assertRaises(NotConfirmedError):
+            await cloud.start(device)
+        self.assertEqual((len(self.server.actions), self.server.failures), (2, []))
+
+    async def test_command_after_refused_token(self):
+        """A command refused because of the token is sent again after the renewal."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        self.server.valid_token = "other"
+        await cloud.locate(device)
+        self.assertEqual(self.server.actions, [(7, 1)])
+
+    async def test_refused_command(self):
+        """The error code of the robot is passed on."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        self.server.action_answer = {"code": -9999}
+        with self.assertRaises(CommandError) as caught:
+            await cloud.start(device)
+        self.assertEqual(caught.exception.code, -9999)
 
 
 if __name__ == "__main__":

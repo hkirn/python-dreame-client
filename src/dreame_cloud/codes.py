@@ -272,6 +272,15 @@ PROPERTY_IDS = {
     "MOP_PAD_TIME_LEFT": (18, 2),
 }
 
+#: action -> (siid, aiid)
+ACTION_IDS = {
+    "START": (2, 1),
+    "PAUSE": (2, 2),
+    "STOP": (4, 2),
+    "CHARGE": (3, 1),
+    "LOCATE": (7, 1),
+}
+
 #: model -> special features
 MODEL_FLAGS = {
     "dreame.vacuum.r2469a": {"LEGACY_WARNINGS", "MOP_PAD_LIFTING"},

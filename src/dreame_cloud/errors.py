@@ -41,3 +41,29 @@ class RequestError(DreameError):
 
 class DeviceUnavailableError(DreameError):
     """The cloud did not get an answer from the robot (e.g. it is offline)."""
+
+
+class CommandError(DreameError):
+    """The robot refused a command.
+
+    Attributes:
+        code: Error code of the robot or None.
+    """
+
+    def __init__(self, message, code=None):
+        """Create the error.
+
+        Args:
+            message: Description for logs.
+            code: Error code of the robot or None.
+        """
+        super().__init__(message)
+        self.code = code
+
+
+class NotConfirmedError(DreameError):
+    """A command was sent but there was no usable answer.
+
+    It is unknown whether the robot carries it out. Read the status before
+    sending it again.
+    """

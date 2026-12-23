@@ -3,19 +3,21 @@
 from .client import DreameCloud
 from .errors import (
     AuthError,
+    CommandError,
     DeviceUnavailableError,
     DreameError,
     NoConnectionError,
+    NotConfirmedError,
     RateLimitedError,
     RequestError,
     ServerError,
 )
 from .models import Consumable, Device, Session, VacuumStatus
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
-    "AuthError", "Consumable", "Device", "DeviceUnavailableError", "DreameCloud", "DreameError",
-    "NoConnectionError", "RateLimitedError", "RequestError", "ServerError", "Session",
+    "AuthError", "CommandError", "Consumable", "Device", "DeviceUnavailableError", "DreameCloud",
+    "DreameError", "NoConnectionError", "NotConfirmedError", "RateLimitedError", "RequestError", "ServerError", "Session",
     "VacuumStatus",
 ]

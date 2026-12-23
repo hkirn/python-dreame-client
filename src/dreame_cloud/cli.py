@@ -1,4 +1,4 @@
-"""Command ``dreame-status``: show the status of the robots of an account."""
+"""Commands ``dreame-status`` (read-only) and ``dreame-control`` (sends commands)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ import os
 import pathlib
 import sys
 import tempfile
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from .client import DreameCloud
-from .errors import AuthError, DreameError
+from .errors import AuthError, DreameError, NotConfirmedError
 from .models import Device, Session, VacuumStatus
 
 
@@ -101,7 +101,7 @@ def _text(device: Device, status: VacuumStatus | None) -> str:
         ("Suction", words(status.suction)),
         ("Cleaned area", unit(status.cleaned_area, "m²")),
         ("Cleaning time", unit(status.cleaning_time, "min")),
-        ("Station", words(status.station)),
+        ("Mop station", words(status.station)),
     ]
     for name, part in status.consumables.items():
         values = [unit(part.percent, "%"), unit(part.hours, "h left")]
@@ -110,44 +110,40 @@ def _text(device: Device, status: VacuumStatus | None) -> str:
     return "\n".join(lines)
 
 
-async def _run(args: argparse.Namespace, username: str, password: str | None,
-               region: str, session: Session | None) -> int:
+#: command -> (method of DreameCloud, help)
+COMMANDS = {
+    "start": ("start", "start cleaning or continue after a pause"),
+    "pause": ("pause", "pause the cleaning"),
+    "stop": ("stop", "end the cleaning, the robot stays where it is"),
+    "dock": ("return_to_dock", "end the cleaning and return to the station"),
+    "locate": ("locate", "play a sound, the robot does not move"),
+}
+#: Waiting time (s) after a command before the state is read
+SETTLE_SECONDS = 3
+
+
+async def _status(cloud: DreameCloud, args: argparse.Namespace) -> int:
     """Read and print the status of all robots.
 
     Args:
+        cloud: Client.
         args: Command line options.
-        username: Account name.
-        password: Password or None with a saved session.
-        region: Server region.
-        session: Saved session or None.
 
     Returns:
         Exit code: 0 = all robots were read, 3 = at least one was not or none exists.
     """
-    def keep(new: Session) -> None:
-        """Save a new session.
-
-        Args:
-            new: Session after a login or renewal.
-        """
-        save_login(username, region, new)
-
-    # a saved login has to follow every renewal, otherwise it becomes invalid
-    on_session = keep if args.save_login or session else None
     results = []
     failed = False
-    async with DreameCloud(username, password, region=region, session=session,
-                           on_session=on_session) as cloud:
-        for device in await cloud.list_vacuums():
-            try:
-                status = await cloud.get_status(device)
-            except AuthError:
-                raise
-            except DreameError as ex:
-                print(f"{device.name}: {ex}", file=sys.stderr)
-                status = None
-                failed = True
-            results.append((device, status))
+    for device in await cloud.list_vacuums():
+        try:
+            status = await cloud.get_status(device)
+        except AuthError:
+            raise
+        except DreameError as ex:
+            print(f"{device.name}: {ex}", file=sys.stderr)
+            status = None
+            failed = True
+        results.append((device, status))
     if args.json:
         # the device id is personal data and not needed here
         print(json.dumps(
@@ -159,33 +155,68 @@ async def _run(args: argparse.Namespace, username: str, password: str | None,
     return 3 if failed or not results else 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run the command.
+async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
+    """Send one command to one robot and show its state afterwards.
 
     Args:
-        argv: Arguments without the program name, None = from the command line.
+        cloud: Client.
+        args: Command line options.
 
     Returns:
-        Exit code: 0 = ok, 1 = failed, 2 = login refused, 3 = robot not read.
+        Exit code: 0 = the robot accepted the command, 3 = no unambiguous robot.
     """
-    parser = argparse.ArgumentParser(
-        prog="dreame-status",
-        description="Show the status of Dreame robot vacuums (read-only).")
+    devices = await cloud.list_vacuums()
+    found = [d for d in devices if args.vacuum in (None, d.name)]
+    if len(found) != 1:
+        names = ", ".join(d.name for d in devices) or "none"
+        print(f"Choose one robot with --vacuum NAME. Available: {names}", file=sys.stderr)
+        return 3
+    device = found[0]
+    await getattr(cloud, COMMANDS[args.command][0])(device)
+    print(f"{device.name}: {args.command} accepted")
+    await asyncio.sleep(SETTLE_SECONDS)
+    try:
+        status = await cloud.get_status(device)
+    except DreameError as ex:
+        print(f"The state could not be read: {ex}", file=sys.stderr)
+    else:
+        print(f"State: {(status.state or 'unknown').replace('_', ' ')}")
+    return 0
+
+
+def _parser(prog: str, description: str) -> argparse.ArgumentParser:
+    """Create a parser with the options both commands have.
+
+    Args:
+        prog: Name of the command.
+        description: Text for the help.
+
+    Returns:
+        The parser.
+    """
+    parser = argparse.ArgumentParser(prog=prog, description=description)
     parser.add_argument("--user", help="e-mail or phone number of the Dreamehome account")
     parser.add_argument("--region", help="server region (default: eu)")
-    parser.add_argument("--json", action="store_true", help="print JSON")
     parser.add_argument("--save-login", action="store_true",
                         help="save the login tokens (not the password) for the next call")
-    parser.add_argument("--forget-login", action="store_true", help="delete the saved login and exit")
-    args = parser.parse_args(argv)
+    return parser
 
-    if args.forget_login:
-        session_file().unlink(missing_ok=True)
-        print("The saved login was deleted.")
-        return 0
 
+def _execute(
+    args: argparse.Namespace,
+    job: Callable[[DreameCloud, argparse.Namespace], Awaitable[int]],
+) -> int:
+    """Log in, run a job and translate errors into messages.
+
+    Args:
+        args: Command line options.
+        job: What to do with the client; returns the exit code.
+
+    Returns:
+        Exit code: that of the job, 1 = failed, 2 = login refused, 4 = not confirmed.
+    """
+    saved = load_login()
     try:
-        saved = load_login()
         if saved and args.user in (None, saved[0]) and args.region in (None, saved[1]):
             username, region, session = saved
             password = None
@@ -196,18 +227,77 @@ def main(argv: list[str] | None = None) -> int:
                 print("Dreamehome user (e-mail or phone): ", end="", file=sys.stderr, flush=True)
                 username = input().strip()
             password = getpass.getpass("Password (not shown): ")
-        return asyncio.run(_run(args, username, password, region, session))
+
+        def keep(new: Session) -> None:
+            """Save a new session.
+
+            Args:
+                new: Session after a login or renewal.
+            """
+            save_login(username, region, new)
+
+        async def run() -> int:
+            """Run the job with a client."""
+            # a saved login has to follow every renewal, otherwise it becomes invalid
+            on_session = keep if args.save_login or session else None
+            async with DreameCloud(username, password, region=region, session=session,
+                                   on_session=on_session) as cloud:
+                return await job(cloud, args)
+
+        return asyncio.run(run())
     except AuthError as ex:
         print(f"Login failed: {ex}", file=sys.stderr)
         if saved:
             print("Run dreame-status --forget-login and log in again.", file=sys.stderr)
         return 2
+    except NotConfirmedError as ex:
+        print(f"Unclear: {ex}\nCheck the robot or dreame-status before you repeat it.",
+              file=sys.stderr)
+        return 4
     except DreameError as ex:
         print(f"Failed: {ex}", file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
         print("\nCancelled.", file=sys.stderr)
         return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run ``dreame-status``.
+
+    Args:
+        argv: Arguments without the program name, None = from the command line.
+
+    Returns:
+        Exit code, see :func:`_execute` and :func:`_status`.
+    """
+    parser = _parser("dreame-status", "Show the status of Dreame robot vacuums (read-only).")
+    parser.add_argument("--json", action="store_true", help="print JSON")
+    parser.add_argument("--forget-login", action="store_true", help="delete the saved login and exit")
+    args = parser.parse_args(argv)
+    if args.forget_login:
+        session_file().unlink(missing_ok=True)
+        print("The saved login was deleted.")
+        return 0
+    return _execute(args, _status)
+
+
+def control_main(argv: list[str] | None = None) -> int:
+    """Run ``dreame-control``.
+
+    Args:
+        argv: Arguments without the program name, None = from the command line.
+
+    Returns:
+        Exit code, see :func:`_execute` and :func:`_control`.
+    """
+    parser = _parser("dreame-control", "Send a command to a Dreame robot vacuum.")
+    parser.formatter_class = argparse.RawDescriptionHelpFormatter
+    parser.epilog = "commands:\n" + "\n".join(
+        f"  {name:8} {text}" for name, (_, text) in COMMANDS.items())
+    parser.add_argument("command", choices=COMMANDS)
+    parser.add_argument("--vacuum", metavar="NAME", help="name of the robot if there are several")
+    return _execute(parser.parse_args(argv), _control)
 
 
 if __name__ == "__main__":

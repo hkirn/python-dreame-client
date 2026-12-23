@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Take over changes of the original project (git submodule dreame-vacuum).
 
-1. Generates src/dreame_cloud/codes.py: value names, property ids and model data.
+1. Generates src/dreame_cloud/codes.py: value names, property/action ids, model data.
 2. Compares the original functions that this library re-implements by hand with
    the state reviewed last (tools/upstream_reviewed.json) and lists changes.
 
@@ -43,6 +43,8 @@ PROPERTIES = [
     "FILTER_LEFT", "FILTER_TIME_LEFT", "SENSOR_DIRTY_LEFT", "SENSOR_DIRTY_TIME_LEFT",
     "MOP_PAD_LEFT", "MOP_PAD_TIME_LEFT",
 ]
+#: actions used by the library
+ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE"]
 #: models whose special features the library evaluates
 MODELS = ["r2469a", "r2469x"]
 #: capabilities of the original the library knows
@@ -51,10 +53,12 @@ FLAGS = {"MOP_PAD_LIFTING", "LEGACY_WARNINGS"}
 WATCHED = {
     "dreame/protocol.py": {"DreameVacuumDreameHomeCloudProtocol": [
         "login", "request", "send", "get_devices", "get_api_url", "_api_call", "_auth_failure",
-        "_base_headers", "_auth_headers", "_spliced", "_signed", "_s"]},
+        "_base_headers", "_auth_headers", "_spliced", "_signed", "_s"],
+        "DreameVacuumProtocol": ["action"]},
     "dreame/device.py": {
         "DreameVacuumDevice": ["split_group_value", "_cleaning_mode_changed", "_faults_changed",
-                               "_request_properties"],
+                               "_request_properties", "start", "pause", "stop",
+                               "return_to_base", "locate"],
         "DreameVacuumDeviceStatus": ["state", "error", "charging_status", "suction_level",
                                      "self_wash_base_status"]},
 }
@@ -137,17 +141,20 @@ def enum_values(node: ast.ClassDef) -> dict[str, int]:
     }
 
 
-def property_ids(tree: ast.Module) -> dict[str, tuple[int, int]]:
-    """Read the property ids from the mapping of the original.
+def mapped_ids(tree: ast.Module, enum: str, second: str, wanted: list[str]) -> dict[str, tuple[int, int]]:
+    """Read property or action ids from the mappings of the original.
 
     Args:
         tree: Syntax tree of types.py.
+        enum: Enum used for the keys, e.g. "DreameVacuumProperty".
+        second: Name of the second id, "piid" or "aiid".
+        wanted: Names to read.
 
     Returns:
-        Property name -> (siid, piid) for PROPERTIES.
+        Name -> (siid, second id) for the wanted names.
 
     Raises:
-        SystemExit: A property is missing.
+        SystemExit: A name is missing.
     """
     found = {}
     for node in ast.walk(tree):
@@ -155,15 +162,15 @@ def property_ids(tree: ast.Module) -> dict[str, tuple[int, int]]:
             continue
         for key, value in zip(node.keys, node.values):
             if (isinstance(key, ast.Attribute) and isinstance(value, ast.Dict)
-                    and getattr(key.value, "id", "") == "DreameVacuumProperty"):
+                    and getattr(key.value, "id", "") == enum):
                 ids = {k.id: v.value for k, v in zip(value.keys, value.values)
                        if isinstance(k, ast.Name) and isinstance(v, ast.Constant)}
-                if "siid" in ids and "piid" in ids:
-                    found.setdefault(key.attr, (ids["siid"], ids["piid"]))
-    missing = [name for name in PROPERTIES if name not in found]
+                if "siid" in ids and second in ids:
+                    found.setdefault(key.attr, (ids["siid"], ids[second]))
+    missing = [name for name in wanted if name not in found]
     if missing:
-        raise SystemExit(f"properties are missing in the original: {missing}")
-    return {name: found[name] for name in PROPERTIES}
+        raise SystemExit(f"ids are missing in the original: {missing}")
+    return {name: found[name] for name in wanted}
 
 
 def model_flags(types: ast.Module) -> dict[str, list[str]]:
@@ -206,7 +213,11 @@ def generate() -> str:
                   for name, number in enum_values(find_class(types, enum)).items() if number >= 0]
         lines.append("}")
     lines += ["", "#: property -> (siid, piid)", "PROPERTY_IDS = {"]
-    lines += [f'    "{name}": {ids},' for name, ids in property_ids(types).items()]
+    lines += [f'    "{name}": {ids},' for name, ids
+              in mapped_ids(types, "DreameVacuumProperty", "piid", PROPERTIES).items()]
+    lines += ["}", "", "#: action -> (siid, aiid)", "ACTION_IDS = {"]
+    lines += [f'    "{name}": {ids},' for name, ids
+              in mapped_ids(types, "DreameVacuumAction", "aiid", ACTIONS).items()]
     lines += ["}", "", "#: model -> special features", "MODEL_FLAGS = {"]
     for model, flags in model_flags(types).items():
         lines.append(f'    "{model}": {{{", ".join(json.dumps(f) for f in flags)}}},')

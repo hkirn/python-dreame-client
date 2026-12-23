@@ -112,6 +112,20 @@ class UpstreamTest(unittest.TestCase):
         self.assertEqual(calls[1][0], base + protocol.command_path(self.original._host))
         self.assertEqual(calls[1][1], json.dumps(body, separators=(",", ":")))
 
+    def test_action(self):
+        """Parameters of a command."""
+        tree = sync_upstream.parse("dreame/protocol.py")
+        source = sync_upstream.find_class(tree, "DreameVacuumProtocol")
+        module = ast.parse("class Original: pass")
+        module.body[0].body = [n for n in source.body if getattr(n, "name", "") == "action"]
+        scope = {"_LOGGER": mock.Mock(), "Any": Any}
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        obj = scope["Original"]()
+        obj.dreame_cloud, obj.cloud, obj.send = True, mock.Mock(device_id=1), mock.Mock()
+        obj.action(7, 1)
+        obj.send.assert_called_once_with(
+            "action", parameters=protocol.action_params("1", 7, 1), retry_count=mock.ANY)
+
     def test_codes_are_up_to_date(self):
         """codes.py was generated from the current submodule."""
         self.assertEqual(sync_upstream.CODES.read_text(encoding="utf-8"), sync_upstream.generate())
