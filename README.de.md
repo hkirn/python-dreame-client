@@ -1,0 +1,267 @@
+# python-dreame-client
+
+*[English version](README.md)*
+
+Inoffizielle Python-Bibliothek mit Kommandozeilenprogrammen für Dreame-Saugroboter,
+die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle senden.
+
+- Login, Geräteliste, Status, Verschleißteile
+- Start, Pause, Stopp, zurück zur Station, Orten
+- Asynchron, nur zwei direkte Abhängigkeiten (`httpx`, `pycryptodome`), kein Home Assistant
+- Das Passwort muss nicht gespeichert werden: Die Anmeldung wird über Tokens erneuert
+
+> **Keine Verbindung zu Dreame.** Der Hersteller dokumentiert die Schnittstelle
+> nicht. Dreame kann sie jederzeit ändern oder sperren. Nutzung auf eigene Gefahr.
+
+## Unterstützte Geräte
+
+| Gerät | Stand |
+|---|---|
+| L10s Ultra Gen 2 (`dreame.vacuum.r2469x`, Firmware 4.3.9_1642, Region `eu`) | getestet |
+| L10s Ultra Gen 2 (`dreame.vacuum.r2469a`) | gleiche Modelldaten, nicht getestet |
+| andere Saugroboter in der Dreamehome-App | funktionieren vielleicht, nicht getestet; der Reinigungsmodus erscheint nur als Rohwert |
+| Geräte in der App von Xiaomi Home, MOVA oder Trouver | nicht unterstützt |
+
+Der Roboter wird immer über die Dreame-Cloud angesprochen, einen lokalen Zugriff
+gibt es nicht. Die Dreamehome-App blieb neben dieser Bibliothek angemeldet.
+
+## Installation
+
+Python 3.11 oder neuer (bisher mit 3.14 ausgeführt, für 3.11 wurde nur die Syntax geprüft).
+
+```bash
+git clone https://github.com/hkirn/python-dreame-client.git
+cd python-dreame-client
+python3 -m venv .venv
+.venv/bin/pip install -e .
+```
+
+Das Git-Submodul (etwa 140 MB) wird nur zum Entwickeln gebraucht.
+
+## Kommandozeile
+
+Der erste Aufruf fragt nach Benutzername und Passwort der Dreamehome-App. Ein über
+Google oder Apple angelegtes Konto braucht eventuell erst ein Passwort (in der App
+festlegen).
+
+### dreame-status
+
+Liest nur.
+
+```console
+$ .venv/bin/dreame-status
+Robbi (dreame.vacuum.r2469x, firmware 4.3.9_1642)
+  State          sweeping and mopping
+  Error          none
+  Battery        98 %
+  Charging       not charging
+  Cleaning mode  sweeping and mopping
+  Suction        standard
+  Cleaned area   5 m²
+  Cleaning time  5 min
+  Mop station    idle
+  Main brush     83 %, 250 h left
+  Side brush     75 %, 150 h left
+  Filter         66 %, 100 h left
+  Sensors        35 %, 10 h left
+```
+
+| Option | Bedeutung |
+|---|---|
+| `--user NAME` | E-Mail-Adresse oder Telefonnummer des Kontos |
+| `--region CODE` | Serverregion, Standard `eu`; andere Regionen sind nicht getestet |
+| `--save-login` | Anmeldung für die nächsten Aufrufe speichern, siehe [Sicherheit](#sicherheit) |
+| `--json` | JSON auf stdout ausgeben, ohne Geräte-ID |
+| `--forget-login` | gespeicherte Anmeldung löschen |
+
+### dreame-control
+
+Sendet **einen** Befehl und zeigt drei Sekunden später den Zustand.
+
+```bash
+.venv/bin/dreame-control locate
+```
+
+| Befehl | Bedeutung |
+|---|---|
+| `start` | reinigt **alles** mit den aktuellen Einstellungen oder setzt nach einer Pause fort; der Roboter fährt los |
+| `pause` | hält die Reinigung an |
+| `stop` | beendet die Reinigung, der Roboter bleibt stehen, wo er ist |
+| `dock` | beendet die Reinigung, der Roboter fährt zur Station |
+| `locate` | gibt einen Ton aus, der Roboter fährt nicht |
+
+`--user`, `--region` und `--save-login` wie oben. `--vacuum NAME` wählt den
+Roboter aus, wenn das Konto mehrere hat.
+
+Ein Befehl wird nie automatisch wiederholt. Fehlt die Antwort, gilt das Ergebnis
+als unklar (Exit-Code 4): Dann erst nach dem Roboter sehen und danach neu versuchen.
+
+Während die Station wäscht, trocknet oder entleert und während der Kartierung kein
+`pause` oder `stop` senden. Dafür sind andere Befehle nötig, die noch fehlen.
+
+### Exit-Codes
+
+| Code | Bedeutung |
+|---|---|
+| 0 | in Ordnung |
+| 1 | fehlgeschlagen, z. B. keine Verbindung oder Befehl abgelehnt |
+| 2 | Anmeldung abgelehnt (auch bei falschen Optionen) |
+| 3 | kein Roboter, Roboter nicht erreichbar oder `--vacuum` fehlt |
+| 4 | Befehl gesendet, aber nicht bestätigt |
+
+## Bibliothek
+
+```python
+import asyncio
+from dreame_client import DreameCloud, DreameError
+
+async def main():
+    async with DreameCloud("user@example.org", "password", region="eu") as cloud:
+        for vacuum in await cloud.list_vacuums():
+            try:
+                status = await cloud.get_status(vacuum)
+            except DreameError as error:
+                print(vacuum.name, "failed:", error)
+                continue
+            print(vacuum.name, status.state, status.battery)
+
+asyncio.run(main())
+```
+
+### DreameCloud
+
+| Methode | Bedeutung |
+|---|---|
+| `login()` | Zugangsdaten vorab prüfen; die anderen Methoden melden sich selbst an |
+| `list_vacuums()` | Liste von `Device` (`id`, `name`, `model`, `firmware`, `online`) |
+| `get_status(device)` | `VacuumStatus`, siehe unten |
+| `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
+| `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
+| `close()` | Verbindungen schließen; mit `async with` nicht nötig |
+
+### VacuumStatus
+
+Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen als
+`unknown_<Nummer>`.
+
+| Feld | Inhalt |
+|---|---|
+| `state` | z. B. `sweeping`, `paused`, `returning`, `washing`, `charging_completed` |
+| `error_code`, `error` | Nummer (0 = keiner) und Name des Fehlers oder der Warnung |
+| `battery` | % |
+| `charging` | `charging`, `not_charging`, `charging_completed`, `return_to_charge` |
+| `cleaning_mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
+| `suction` | `quiet`, `standard`, `strong`, `turbo` |
+| `cleaned_area`, `cleaning_time` | m² und min der laufenden Reinigung; einige Zeit nach dem Ende wieder 0 |
+| `station` | was die Station mit den Mopps macht, z. B. `idle`, `washing`, `drying` |
+| `consumables` | Name → `Consumable(percent, hours)` |
+| `raw` | `"siid.piid"` → Wert, wie ihn der Roboter sendet |
+
+Alle Namen stehen in [codes.py](src/dreame_client/codes.py).
+
+### Anmeldung behalten
+
+`on_session` wird nach jeder Anmeldung und Erneuerung aufgerufen. Die neue Sitzung
+jedes Mal speichern, denn eine Erneuerung kann die alte ungültig machen.
+
+```python
+import asyncio, json
+from pathlib import Path
+from dreame_client import DreameCloud, Session
+
+FILE = Path("session.json")
+
+def save(session):
+    FILE.touch(mode=0o600)
+    FILE.write_text(json.dumps(session.to_dict()))
+
+async def main():
+    session = Session(**json.loads(FILE.read_text())) if FILE.exists() else None
+    password = None if session else "password"
+    async with DreameCloud("user@example.org", password, session=session, on_session=save) as cloud:
+        print([vacuum.name for vacuum in await cloud.list_vacuums()])
+
+asyncio.run(main())
+```
+
+### Fehler
+
+Alle Fehler sind Unterklassen von `DreameError`.
+
+| Klasse | Bedeutung |
+|---|---|
+| `AuthError` | Passwort oder Sitzung abgelehnt; ein abgelehntes Passwort wird nicht erneut gesendet |
+| `NoConnectionError` | Server nicht erreichbar |
+| `ServerError`, `RateLimitedError` | unbrauchbare Antwort, zu viele Anfragen |
+| `RequestError` | die Cloud meldet einen Fehler (`code`) |
+| `DeviceUnavailableError` | der Roboter antwortet nicht, z. B. weil er offline ist |
+| `CommandError` | der Roboter lehnt den Befehl ab (`code`) |
+| `NotConfirmedError` | Befehl gesendet, aber unklar, ob der Roboter ihn ausführt |
+
+## Sicherheit
+
+- Das Passwort wird abgefragt, nie gespeichert und nie ausgegeben. Es geht als
+  gesalzener MD5-Hash über TLS an den Server, weil dieser es so verlangt.
+- `--save-login` speichert die Tokens in `~/.config/dreame-client/session.json`,
+  lesbar nur für den eigenen Benutzer (Modus 0600), aber **nicht verschlüsselt**.
+  Wer die Datei hat, kann den Roboter steuern. `--forget-login` löscht die Datei,
+  beendet aber nicht die Sitzung auf dem Server.
+- `Device.id`, die Tokens und `raw` gehören nicht in öffentliche Fehlerberichte.
+
+## Bekannte Grenzen
+
+- `stop` wurde nur gegen einen simulierten Server getestet, alle anderen Befehle am
+  echten Roboter.
+- Nur der Reinigungsmodus „Saugen und Wischen“ wurde mit der App verglichen, die
+  übrigen folgen dem Originalcode.
+- Der getestete Roboter meldet keinen Wert für die Wischpads.
+- Wie lange eine gespeicherte Anmeldung ohne Nutzung gültig bleibt, ist unbekannt.
+- Noch nicht enthalten: einzelne Räume reinigen, Einstellungen ändern, Live-Updates,
+  Karte, Reinigungsverlauf.
+
+## Entwicklung
+
+```bash
+git submodule update --init
+.venv/bin/python -m unittest discover -s tests
+```
+
+Die Tests brauchen weder Netzwerk noch Konto. Die Vergleiche mit dem Original werden
+ohne das Submodul übersprungen.
+
+| Pfad | Inhalt |
+|---|---|
+| `src/dreame_client/client.py` | `DreameCloud`: Sitzung, Anfragen, Befehle |
+| `src/dreame_client/protocol.py` | Anfrageformat: Header, Signatur |
+| `src/dreame_client/models.py` | Datenklassen, Umwandlung der Rohwerte |
+| `src/dreame_client/codes.py` | Namen und IDs, **generiert** |
+| `src/dreame_client/cli.py` | `dreame-status`, `dreame-control` |
+| `tools/sync_upstream.py` | übernimmt Änderungen des Originals |
+| `third_party/dreame-vacuum` | Originalprojekt (Submodul), wird nie verändert |
+| `poc/login_test.py` | erster Machbarkeitstest, unabhängig von der Bibliothek |
+
+### Änderungen des Originals übernehmen
+
+```bash
+git -C third_party/dreame-vacuum fetch --tags
+git -C third_party/dreame-vacuum checkout <neuer Tag>
+python3 tools/sync_upstream.py
+.venv/bin/python -m unittest discover -s tests
+```
+
+- Wertenamen, IDs und Modelldaten werden aus dem Original generiert.
+- Login, Header und Signatur sind von Hand geschrieben. Die Tests vergleichen ihr
+  Ergebnis mit dem des Originalcodes.
+- `sync_upstream.py` nennt nachgebaute Funktionen, die sich geändert haben. Diese von
+  Hand vergleichen, danach das Skript mit `--reviewed` aufrufen.
+
+Änderungen von Dreame selbst zeigen sich erst bei einer echten Anfrage.
+
+## Lizenz und Dank
+
+[MIT](LICENSE). Protokoll, IDs und Wertenamen stammen aus
+[dreame-vacuum](https://github.com/Tasshack/dreame-vacuum) von Tasshack
+([MIT](licenses/dreame-vacuum.LICENSE)). Danke für die Arbeit, die darin steckt!
+
+„Dreame“ und „Dreamehome“ sind Namen ihrer jeweiligen Inhaber und werden nur
+verwendet, um zu beschreiben, womit diese Bibliothek arbeitet.

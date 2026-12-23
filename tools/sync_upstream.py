@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Take over changes of the original project (git submodule dreame-vacuum).
 
-1. Generates src/dreame_cloud/codes.py: value names, property/action ids, model data.
+1. Generates src/dreame_client/codes.py: value names, property/action ids, model data.
 2. Compares the original functions that this library re-implements by hand with
    the state reviewed last (tools/upstream_reviewed.json) and lists changes.
 
@@ -24,7 +24,7 @@ import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "third_party" / "dreame-vacuum" / "custom_components" / "dreame_vacuum"
-CODES = ROOT / "src" / "dreame_cloud" / "codes.py"
+CODES = ROOT / "src" / "dreame_client" / "codes.py"
 REVIEWED = ROOT / "tools" / "upstream_reviewed.json"
 
 #: original enum -> table in codes.py

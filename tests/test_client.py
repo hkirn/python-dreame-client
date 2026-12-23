@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 
 import httpx
 
-from dreame_cloud import (
+from dreame_client import (
     AuthError,
     CommandError,
     DeviceUnavailableError,
@@ -104,7 +104,7 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         """Create a server and skip the waiting times."""
         self.server = FakeServer()
-        patcher = mock.patch("dreame_cloud.client.RETRY_DELAYS", (0, 0))
+        patcher = mock.patch("dreame_client.client.RETRY_DELAYS", (0, 0))
         patcher.start()
         self.addCleanup(patcher.stop)
 

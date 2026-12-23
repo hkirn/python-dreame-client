@@ -3,8 +3,8 @@
 import json
 import unittest
 
-from dreame_cloud.models import Session, parse_status
-from dreame_cloud.protocol import sign
+from dreame_client.models import Session, parse_status
+from dreame_client.protocol import sign
 
 GEN2 = "dreame.vacuum.r2469x"
 

@@ -12,8 +12,8 @@ from unittest import mock
 import httpx
 from test_client import FakeServer
 
-from dreame_cloud import cli
-from dreame_cloud.client import DreameCloud
+from dreame_client import cli
+from dreame_client.client import DreameCloud
 
 
 class CliTest(unittest.TestCase):

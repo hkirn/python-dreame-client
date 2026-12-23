@@ -20,7 +20,7 @@ from .models import Device, Session, VacuumStatus
 def session_file() -> pathlib.Path:
     """Return the path of the saved login."""
     base = os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config"
-    return pathlib.Path(base) / "dreame-cloud" / "session.json"
+    return pathlib.Path(base) / "dreame-client" / "session.json"
 
 
 def save_login(username: str, region: str, session: Session) -> None:

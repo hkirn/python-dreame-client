@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "dreame-cloud"
+name = "python-dreame-client"
 version = "0.2.0"
 description = "Unofficial asynchronous client for Dreame robot vacuums (Dreamehome cloud)"
 readme = "README.md"
@@ -13,8 +13,8 @@ license-files = ["LICENSE", "licenses/*"]
 dependencies = ["httpx>=0.27", "pycryptodome>=3.20"]
 
 [project.scripts]
-dreame-status = "dreame_cloud.cli:main"
-dreame-control = "dreame_cloud.cli:control_main"
+dreame-status = "dreame_client.cli:main"
+dreame-control = "dreame_client.cli:control_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

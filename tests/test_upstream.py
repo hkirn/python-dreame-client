@@ -17,8 +17,8 @@ from unittest import mock
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
-from dreame_cloud import protocol
-from dreame_cloud.models import Session
+from dreame_client import protocol
+from dreame_client.models import Session
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import sync_upstream  # noqa: E402
