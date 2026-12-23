@@ -210,8 +210,6 @@ Alle Fehler sind Unterklassen von `DreameError`.
 
 ## Bekannte Grenzen
 
-- `stop` wurde nur gegen einen simulierten Server getestet, alle anderen Befehle am
-  echten Roboter.
 - Nur der Reinigungsmodus „Saugen und Wischen“ wurde mit der App verglichen, die
   übrigen folgen dem Originalcode.
 - Der getestete Roboter meldet keinen Wert für die Wischpads.

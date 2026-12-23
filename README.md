@@ -210,8 +210,6 @@ Every error is a subclass of `DreameError`.
 
 ## Known limits
 
-- `stop` was only tested against a simulated server, all other commands with the
-  real robot.
 - Only the cleaning mode "sweeping and mopping" was compared with the app, the
   other modes follow the original code.
 - The tested robot reports no value for the mop pads.
