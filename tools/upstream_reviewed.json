@@ -1,0 +1,23 @@
+{
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol.login": "d1fef15925d5b9c9",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol.request": "805b7355b19ca0b0",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol.send": "98ec4f1574870103",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol.get_devices": "b626cb4fab5fd5a1",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol.get_api_url": "eaa09b1f07498595",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol._api_call": "8b8ee43f9ec500a4",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol._auth_failure": "c80fc2f3e2996867",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol._base_headers": "e116e18697b7055a",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol._auth_headers": "0124f89215b8bba2",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol._spliced": "1dc7359fef8c2e07",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol._signed": "0fd5675ff87305b5",
+  "dreame/protocol.py:DreameVacuumDreameHomeCloudProtocol._s": "8a4bde69f1c43de2",
+  "dreame/device.py:DreameVacuumDevice.split_group_value": "34f7b94e971ac939",
+  "dreame/device.py:DreameVacuumDevice._cleaning_mode_changed": "425ba886cbc242c7",
+  "dreame/device.py:DreameVacuumDevice._faults_changed": "f67136f42e6d5689",
+  "dreame/device.py:DreameVacuumDevice._request_properties": "a5822d1811faeb63",
+  "dreame/device.py:DreameVacuumDeviceStatus.state": "8f4acb35516e5194",
+  "dreame/device.py:DreameVacuumDeviceStatus.error": "b55a4f9ab7a1599d",
+  "dreame/device.py:DreameVacuumDeviceStatus.charging_status": "087eed802437c503",
+  "dreame/device.py:DreameVacuumDeviceStatus.suction_level": "14f796135c184a28",
+  "dreame/device.py:DreameVacuumDeviceStatus.self_wash_base_status": "c4e4fe9ce26907c2"
+}

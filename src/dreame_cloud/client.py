@@ -1,0 +1,352 @@
+"""Asynchronous client of the Dreamehome cloud."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import random
+import secrets
+import time
+from typing import Any, Callable
+
+import httpx
+
+from . import protocol
+from .errors import (
+    AuthError,
+    DeviceUnavailableError,
+    NoConnectionError,
+    RateLimitedError,
+    RequestError,
+    ServerError,
+)
+from .models import Device, Session, VacuumStatus, parse_status, status_keys
+
+_LOGGER = logging.getLogger(__name__)
+
+#: Renew the access token if it is valid for less than this time (s)
+RENEW_MARGIN = 600
+#: The robot answers at most this many properties per request
+MAX_PROPERTIES = 15
+#: Waiting time (s) before each repetition of a request after a temporary failure
+RETRY_DELAYS = (0.5, 1.0)
+
+
+class DreameCloud:
+    """Access to the robots of one Dreamehome account (read-only).
+
+    Use it as ``async with DreameCloud(...) as cloud``. The client logs in when
+    needed and renews the tokens by itself.
+    """
+
+    def __init__(
+        self,
+        username: str,
+        password: str | None = None,
+        *,
+        region: str = "eu",
+        session: Session | None = None,
+        on_session: Callable[[Session], None] | None = None,
+        timeout: float = 15.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        """Create the client; does not connect yet.
+
+        Args:
+            username: E-mail address or phone number of the account.
+            password: Password; may be None if a session is given.
+            region: Server region of the account, e.g. "eu".
+            session: Session saved earlier, avoids the login with password.
+            on_session: Called with every new session. Save it there if at all:
+                a renewal may invalidate the previous tokens.
+            timeout: Limit in s for connecting and for each answer.
+            transport: Replacement for the network, for tests.
+        """
+        self._username = username
+        self._password = password
+        self._session = session
+        self._on_session = on_session
+        self._visitor = secrets.token_hex(16)
+        self._request_id = random.randint(1, 100)
+        self._auth_lock = asyncio.Lock()
+        self._http = httpx.AsyncClient(
+            base_url=protocol.base_url(region), timeout=timeout, transport=transport)
+
+    async def __aenter__(self) -> DreameCloud:
+        """Return the client itself."""
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        """Close the connections.
+
+        Args:
+            exc_info: Exception that ended the block, not used.
+        """
+        await self.close()
+
+    async def close(self) -> None:
+        """Close the connections; the client is not used afterwards."""
+        await self._http.aclose()
+
+    # ---- session ---------------------------------------------------------
+    async def login(self) -> Session:
+        """Make sure that there is a valid session.
+
+        Only needed to check the credentials early, all other methods do it too.
+
+        Returns:
+            The current session.
+
+        Raises:
+            AuthError: The credentials were refused or are missing.
+            DreameError: The server could not be used.
+        """
+        async with self._auth_lock:
+            if self._session is None or self._session.expires_at - time.time() < RENEW_MARGIN:
+                await self._authenticate()
+            return self._session
+
+    async def _renew(self, refused_token: str) -> None:
+        """Get new tokens after the server refused the current one.
+
+        Args:
+            refused_token: Access token of the refused request. If another task
+                has replaced it in the meantime, nothing is done.
+        """
+        async with self._auth_lock:
+            if self._session is None or self._session.access_token == refused_token:
+                await self._authenticate()
+
+    async def _authenticate(self) -> None:
+        """Log in with the refresh token, otherwise with the password.
+
+        Raises:
+            AuthError: Both were refused or are missing.
+        """
+        if self._session and self._session.refresh_token:
+            try:
+                await self._request_token(protocol.refresh_body(self._session.refresh_token))
+                return
+            except AuthError:
+                _LOGGER.info("The refresh token was refused")
+        self._session = None
+        if not self._password:
+            raise AuthError("the session has expired and there is no password")
+        try:
+            await self._request_token(protocol.password_body(self._username, self._password))
+        except AuthError:
+            # never repeat a refused password, this could lock the account
+            self._password = None
+            raise
+
+    async def _request_token(self, body: str) -> None:
+        """Request tokens and take them over.
+
+        Args:
+            body: Form-encoded body of the login request.
+
+        Raises:
+            AuthError: The server refused the login data.
+            ServerError: The answer is not usable.
+        """
+        response = await self._post(protocol.LOGIN_PATH, body, protocol.FORM, None)
+        if response.status_code in (400, 401, 403):
+            raise AuthError(f"login refused (HTTP {response.status_code}): {response.text[:200]}")
+        data = _json(response)
+        old = self._session
+        try:
+            session = Session(
+                access_token=data["access_token"],
+                refresh_token=data.get("refresh_token"),
+                expires_at=time.time() + float(data["expires_in"]),
+                region=data.get("region") or (old and old.region),
+                lang=data.get("lang") or (old and old.lang),
+                country=data.get("country") or (old and old.country),
+                tenant_id=data.get("tenant_id") or (old and old.tenant_id),
+            )
+        except (KeyError, TypeError, ValueError):
+            raise ServerError("the login answer contains no usable token") from None
+        self._session = session
+        if self._on_session:
+            self._on_session(session)
+
+    # ---- requests --------------------------------------------------------
+    async def _post(
+        self, path: str, body: str | None, content_type: str, session: Session | None
+    ) -> httpx.Response:
+        """Send a request, repeating it after temporary failures.
+
+        Only for requests that may be repeated without harm (login, reading).
+
+        Args:
+            path: Path starting with "/".
+            body: Body or None.
+            content_type: protocol.FORM or protocol.JSON.
+            session: Session for the headers, None for the login.
+
+        Returns:
+            Answer with any HTTP status except the ones reported as error.
+
+        Raises:
+            NoConnectionError: No answer.
+            RateLimitedError: HTTP 429.
+        """
+        headers = protocol.headers(self._username, self._visitor, session, content_type)
+        for delay in (*RETRY_DELAYS, None):
+            try:
+                response = await self._http.post(path, content=body, headers=headers)
+            except httpx.TransportError as ex:
+                if delay is None:
+                    raise NoConnectionError(f"{type(ex).__name__}: {ex}") from ex
+            else:
+                if response.status_code == 429:
+                    raise RateLimitedError("too many requests (HTTP 429)")
+                if response.status_code not in (502, 503, 504) or delay is None:
+                    return response
+            await asyncio.sleep(delay)
+        raise AssertionError("unreachable")
+
+    async def _call(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        """Call an API function, logging in before if necessary.
+
+        Args:
+            path: Path starting with "/".
+            params: Parameters without signature or None.
+
+        Returns:
+            Field "data" of the answer, may be None.
+
+        Raises:
+            AuthError: The session was refused, also after a renewal.
+            RequestError: The server reported an error.
+            DreameError: Any other failure.
+        """
+        for attempt in (1, 2):
+            session = await self.login()
+            body = None
+            if params is not None:
+                signed = protocol.sign(params, int(time.time() * 1000))
+                body = json.dumps(signed, separators=(",", ":"))
+            response = await self._post(path, body, protocol.JSON, session)
+            if response.status_code != 401:
+                break
+            if attempt == 2:
+                raise AuthError("the server refuses the session")
+            await self._renew(session.access_token)
+        answer = _json(response)
+        if answer.get("code") != 0:
+            text = answer.get("msg") or answer.get("message") or "unknown error"
+            raise RequestError(f"{text} (code {answer.get('code')})", answer.get("code"))
+        return answer.get("data")
+
+    # ---- robots ----------------------------------------------------------
+    async def list_vacuums(self) -> list[Device]:
+        """Read the robot vacuums of the account.
+
+        Returns:
+            All vacuums, empty if there are none.
+
+        Raises:
+            DreameError: The list could not be read.
+        """
+        data = await self._call(protocol.DEVICES_PATH)
+        try:
+            records = data["page"]["records"] or []
+        except (KeyError, TypeError):
+            raise ServerError("unexpected format of the device list") from None
+        return [Device.from_api(r) for r in records if ".vacuum." in (r.get("model") or "")]
+
+    async def get_properties(
+        self, device: Device, keys: list[tuple[int, int]]
+    ) -> dict[tuple[int, int], Any]:
+        """Read raw properties of a robot.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            keys: (siid, piid) pairs to read.
+
+        Returns:
+            (siid, piid) -> value. Properties the robot does not have are missing.
+
+        Raises:
+            DeviceUnavailableError: The robot did not answer.
+            DreameError: Any other failure.
+        """
+        values = {}
+        for start in range(0, len(keys), MAX_PROPERTIES):
+            batch = keys[start:start + MAX_PROPERTIES]
+            labels = {str(start + i): key for i, key in enumerate(batch)}
+            wanted = [{"did": label, "siid": s, "piid": p} for label, (s, p) in labels.items()]
+            for item in await self._send(device, "get_properties", wanted):
+                if "siid" in item and "piid" in item:
+                    key = (item["siid"], item["piid"])
+                else:
+                    key = labels.get(str(item.get("did")))
+                if key and item.get("code") == 0 and item.get("value") is not None:
+                    values[key] = item["value"]
+        return values
+
+    async def _send(self, device: Device, method: str, params: Any) -> Any:
+        """Pass a reading request on to the robot.
+
+        Args:
+            device: Robot to ask.
+            method: Method name of the robot. Must not change anything, because
+                the request is repeated after failures.
+            params: Parameters of the method.
+
+        Returns:
+            Result sent by the robot.
+
+        Raises:
+            DeviceUnavailableError: The robot did not answer, also not the second time.
+        """
+        for _ in range(2):
+            self._request_id += 1
+            common = {"did": device.id, "id": self._request_id}
+            data = await self._call(
+                protocol.command_path(device.bind_domain),
+                {**common, "data": {**common, "method": method, "params": params}},
+            )
+            if data and data.get("result") is not None:
+                return data["result"]
+        raise DeviceUnavailableError("the robot did not answer")
+
+    async def get_status(self, device: Device) -> VacuumStatus:
+        """Read the status of a robot.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Returns:
+            The current status.
+
+        Raises:
+            DeviceUnavailableError: The robot did not answer.
+            DreameError: Any other failure.
+        """
+        return parse_status(device.model, await self.get_properties(device, status_keys()))
+
+
+def _json(response: httpx.Response) -> dict[str, Any]:
+    """Decode an answer.
+
+    Args:
+        response: Answer of the server.
+
+    Returns:
+        The JSON object.
+
+    Raises:
+        ServerError: HTTP status is not 200 or the content is no JSON object.
+    """
+    if response.status_code != 200:
+        raise ServerError(f"HTTP {response.status_code}: {response.text[:200]}")
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise ServerError("the server did not answer with a JSON object")
+    return data

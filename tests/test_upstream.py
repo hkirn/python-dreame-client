@@ -1,0 +1,125 @@
+"""Comparison with the original code in the git submodule.
+
+Runs single functions of the original without importing its modules, which would
+need NumPy, Pillow and others. Skipped if the submodule is not checked out.
+"""
+
+import ast
+import base64
+import hashlib
+import json
+import pathlib
+import sys
+import unittest
+from typing import Any, Dict
+from unittest import mock
+
+from Crypto.Cipher import AES
+from Crypto.Util.Padding import pad
+
+from dreame_cloud import protocol
+from dreame_cloud.models import Session
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+import sync_upstream  # noqa: E402
+
+USER = "a+b@example.org"
+VISITOR = "0" * 32
+
+
+def original():
+    """Build an object with the request functions of the original.
+
+    Returns:
+        (object after its login() with a stubbed network, recorded login requests).
+    """
+    tree = sync_upstream.parse("dreame/protocol.py")
+    names = {"login", "get_api_url", "get_devices", "_api_call", "_s", "_base_headers",
+             "_auth_headers", "_spliced", "_signed", "send"}
+    source = sync_upstream.find_class(tree, "DreameVacuumDreameHomeCloudProtocol")
+    body = [n for n in source.body if isinstance(n, ast.FunctionDef) and n.name in names]
+    module = ast.parse("class Original: pass")
+    module.body[0].body = body
+    clock = mock.Mock()
+    clock.time.return_value = 1700000000.123
+    from urllib.parse import quote
+    import zlib
+    scope = {"AES": AES, "pad": pad, "base64": base64, "hashlib": hashlib, "json": json,
+             "time": clock, "quote": quote, "zlib": zlib, "Any": Any, "Dict": Dict,
+             "_LOGGER": mock.Mock(),
+             "DREAME_STRINGS": sync_upstream.constant(tree, "DREAME_STRINGS")}
+    exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+    obj = scope["Original"]()
+    vars(obj).update(
+        _strings=None, _conns={}, _account_type="dreame", _country="eu", _username=USER,
+        _password="pässword", _secondary_key=None, _vs=VISITOR, _region=None, _lang=None,
+        _ccode=None, _ti=None, _key=None, _domain=None, _did="1", _id=4,
+        _host="10000.mt.eu.iot.dreame.tech:19973")
+    calls = []
+
+    def http(method, url, headers, data, timeout):
+        """Record a login request and accept it."""
+        calls.append((method, url, headers, data))
+        return 200, json.dumps({
+            "access_token": "T", "refresh_token": "aaa.bbb-c_c", "expires_in": 7200, "uid": "u",
+            "region": "eu", "lang": "de", "country": "DE", "tenant_id": "000000"}).encode()
+
+    obj._http = http
+    assert obj.login()
+    return obj, calls
+
+
+@unittest.skipUnless(sync_upstream.UPSTREAM.is_dir(), "submodule not checked out")
+class UpstreamTest(unittest.TestCase):
+    """Our requests are identical to those of the original."""
+
+    def setUp(self):
+        """Log in with the original code."""
+        self.original, self.logins = original()
+        self.session = Session("T", "aaa.bbb-c_c", 0, "eu", "de", "DE", "000000")
+
+    def test_login(self):
+        """Address, headers and body of the login with password."""
+        self.assertEqual(self.logins[0], (
+            "POST", protocol.base_url("eu") + protocol.LOGIN_PATH,
+            protocol.headers(USER, VISITOR, None, protocol.FORM),
+            protocol.password_body(USER, "pässword")))
+
+    def test_renewal(self):
+        """Body of the token renewal."""
+        self.original.login()
+        self.assertEqual(self.logins[1][3], protocol.refresh_body("aaa.bbb-c_c"))
+
+    def test_headers(self):
+        """Headers of requests after the login."""
+        self.assertEqual(protocol.headers(USER, VISITOR, self.session, protocol.JSON),
+                         self.original._auth_headers(protocol.JSON))
+
+    def test_requests(self):
+        """Addresses and signed bodies of the device list and of get_properties."""
+        calls = []
+        self.original.request = lambda url, data, *_: calls.append((url, data)) or {
+            "code": 0, "data": {"result": []}}
+        self.original.get_devices()
+        params = [{"did": "0", "siid": 2, "piid": 1}]
+        self.original.send("get_properties", params)
+        base = protocol.base_url("eu")
+        self.assertEqual(calls[0], (base + protocol.DEVICES_PATH, None))
+        common = {"did": "1", "id": 5}
+        body = protocol.sign(
+            {**common, "data": {**common, "method": "get_properties", "params": params}},
+            1700000000123)
+        self.assertEqual(calls[1][0], base + protocol.command_path(self.original._host))
+        self.assertEqual(calls[1][1], json.dumps(body, separators=(",", ":")))
+
+    def test_codes_are_up_to_date(self):
+        """codes.py was generated from the current submodule."""
+        self.assertEqual(sync_upstream.CODES.read_text(encoding="utf-8"), sync_upstream.generate())
+
+    def test_watched_functions_are_reviewed(self):
+        """Functions we re-implemented did not change in the original."""
+        self.assertEqual(sync_upstream.changed_functions(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,67 @@
+"""Conversion of raw robot values and the signature."""
+
+import json
+import unittest
+
+from dreame_cloud.models import Session, parse_status
+from dreame_cloud.protocol import sign
+
+GEN2 = "dreame.vacuum.r2469x"
+
+
+class ParseTest(unittest.TestCase):
+    """parse_status()"""
+
+    def test_real_values(self):
+        """Values read from the real robot on 2026-12-23."""
+        status = parse_status(GEN2, {(2, 1): 13, (2, 2): 0, (3, 1): 100, (3, 2): 1,
+                                     (4, 4): 1, (4, 23): 3840, (4, 25): 0})
+        self.assertEqual(status.charging, "charging_completed")
+        self.assertEqual(status.cleaning_mode, "sweeping_and_mopping")
+        self.assertEqual((status.suction, status.station, status.error), ("standard", "idle", None))
+        json.dumps(status.to_dict())
+
+    def test_modes(self):
+        """The lowest two bits hold the mode."""
+        modes = [parse_status(GEN2, {(4, 23): 3840 + i}).cleaning_mode for i in range(4)]
+        self.assertEqual(modes, ["sweeping_and_mopping", "mopping", "sweeping", "mopping_after_sweeping"])
+
+    def test_unknown_values_stay_visible(self):
+        """Unknown numbers and models do not hide or invent anything."""
+        status = parse_status("dreame.vacuum.new", {(2, 1): 999, (4, 23): 3840})
+        self.assertEqual((status.state, status.cleaning_mode), ("unknown_999", None))
+        self.assertEqual(status.raw["4.23"], 3840)
+        self.assertIsNone(status.battery)
+
+    def test_errors(self):
+        """Faults have priority; warnings of the Gen 2 have shifted numbers."""
+        def error(model, **values):
+            """Return the error name for error/faults/charging values."""
+            keys = {"error": (2, 2), "faults": (4, 18), "charging": (3, 2)}
+            return parse_status(model, {keys[k]: v for k, v in values.items()}).error
+
+        self.assertEqual(error(GEN2, error=12), "brush")
+        self.assertEqual(error(GEN2, error=0, faults="47,12"), "blocked")
+        self.assertEqual(error(GEN2, error=85), "dirty_water_tank_full")
+        self.assertEqual(error("other", error=85), "check_mop_install")
+        self.assertEqual(error(GEN2, error=20, charging=2), "battery_low")
+        self.assertIsNone(error(GEN2, error=20, charging=1))
+        self.assertIsNone(error(GEN2, error=0, faults=" "))
+
+
+class ProtocolTest(unittest.TestCase):
+    """Signature and secrets"""
+
+    def test_signature(self):
+        """Reference value calculated with the original dreame-vacuum code."""
+        params = {"did": "1", "id": 5, "data": {"did": "1", "id": 5, "method": "get_properties",
+                                                "params": [{"did": "0", "siid": 2, "piid": 1}]}}
+        self.assertEqual(sign(params, 1700000000123)["sign"], "c8b1743ca70411c1dc28ebd33be6a6fb")
+
+    def test_repr_hides_tokens(self):
+        """Tokens do not get into logs by accident."""
+        self.assertNotIn("secret", repr(Session("secret1", "secret2", 0)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,254 @@
+"""Data classes of the library and the conversion of raw robot values."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from . import codes
+
+_IDS = codes.PROPERTY_IDS
+
+#: Name used in this module -> (siid, piid) of every property read for the status
+PROPERTIES: dict[str, tuple[int, int]] = {
+    "state": _IDS["STATE"],
+    "error": _IDS["ERROR"],
+    "battery": _IDS["BATTERY_LEVEL"],
+    "charging": _IDS["CHARGING_STATUS"],
+    "cleaning_time": _IDS["CLEANING_TIME"],
+    "cleaned_area": _IDS["CLEANED_AREA"],
+    "suction": _IDS["SUCTION_LEVEL"],
+    "faults": _IDS["FAULTS"],
+    "cleaning_mode": _IDS["CLEANING_MODE"],
+    "station": _IDS["SELF_WASH_BASE_STATUS"],
+}
+
+#: name -> ((siid, piid) of the percentage, (siid, piid) of the hours left)
+CONSUMABLES: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {
+    "main_brush": (_IDS["MAIN_BRUSH_LEFT"], _IDS["MAIN_BRUSH_TIME_LEFT"]),
+    "side_brush": (_IDS["SIDE_BRUSH_LEFT"], _IDS["SIDE_BRUSH_TIME_LEFT"]),
+    "filter": (_IDS["FILTER_LEFT"], _IDS["FILTER_TIME_LEFT"]),
+    "sensors": (_IDS["SENSOR_DIRTY_LEFT"], _IDS["SENSOR_DIRTY_TIME_LEFT"]),
+    "mop_pad": (_IDS["MOP_PAD_LEFT"], _IDS["MOP_PAD_TIME_LEFT"]),
+}
+
+#: Cleaning mode in the lowest two bits of robots that lift their mop pads
+_LIFTING_MODES = {0: "sweeping_and_mopping", 1: "mopping", 2: "sweeping", 3: "mopping_after_sweeping"}
+
+
+@dataclass(frozen=True)
+class Session:
+    """Tokens of a login. Contains secrets: store it readable for the user only.
+
+    Attributes:
+        access_token: Token sent with every request.
+        refresh_token: Token to get new tokens without the password.
+        expires_at: End of validity of the access token, Unix time in s.
+        region: Region reported by the server or None.
+        lang: Language reported by the server or None.
+        country: Country reported by the server or None.
+        tenant_id: Tenant reported by the server or None.
+    """
+
+    access_token: str = field(repr=False)
+    refresh_token: str | None = field(repr=False)
+    expires_at: float
+    region: str | None = None
+    lang: str | None = None
+    country: str | None = None
+    tenant_id: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return all fields for storing; restore with ``Session(**data)``."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Device:
+    """A robot of the account.
+
+    Attributes:
+        id: Device id of the cloud (personal data).
+        name: Name given by the user or the product name.
+        model: Model id, e.g. "dreame.vacuum.r2469x".
+        firmware: Firmware version or None.
+        online: Whether the cloud reaches the robot, None = unknown.
+        bind_domain: Server node that is responsible for the robot.
+    """
+
+    id: str
+    name: str
+    model: str
+    firmware: str | None
+    online: bool | None
+    bind_domain: str
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> Device:
+        """Convert an entry of the device list.
+
+        Args:
+            data: Entry as sent by the server.
+
+        Returns:
+            The device.
+        """
+        model = data.get("model") or ""
+        info = data.get("deviceInfo") or {}
+        return cls(
+            id=str(data["did"]),
+            name=data.get("customName") or info.get("displayName") or model,
+            model=model,
+            firmware=data.get("ver"),
+            online=data.get("online"),
+            bind_domain=data.get("bindDomain") or "",
+        )
+
+
+@dataclass(frozen=True)
+class Consumable:
+    """Remaining life of a wearing part.
+
+    Attributes:
+        percent: Remaining life in % or None.
+        hours: Remaining operating time in h or None.
+    """
+
+    percent: int | None
+    hours: int | None
+
+
+@dataclass(frozen=True)
+class VacuumStatus:
+    """Status of a robot. A value is None if the robot did not report it.
+
+    Names come from ``codes.py``; numbers without a known name are shown as
+    "unknown_<number>", so that nothing gets lost.
+
+    Attributes:
+        state: What the robot is doing, e.g. "sweeping".
+        error_code: Number of the current error or warning, 0 = none.
+        error: Its name or None if there is none.
+        battery: Battery level in %.
+        charging: "charging", "not_charging", "charging_completed", "return_to_charge".
+        cleaning_mode: E.g. "sweeping"; None if the format of the model is not known.
+        suction: Suction level, e.g. "standard".
+        cleaned_area: Cleaned area in m² of the current cleaning. The robot keeps it for
+            a while after the end and then resets it to 0.
+        cleaning_time: Duration in min of the current cleaning, reset like cleaned_area.
+        station: What the station does with the mops, e.g. "drying".
+        consumables: Name of the wearing part -> remaining life.
+        raw: "siid.piid" -> value exactly as sent by the robot.
+    """
+
+    state: str | None
+    error_code: int | None
+    error: str | None
+    battery: int | None
+    charging: str | None
+    cleaning_mode: str | None
+    suction: str | None
+    cleaned_area: int | None
+    cleaning_time: int | None
+    station: str | None
+    consumables: dict[str, Consumable]
+    raw: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return all fields as a JSON-compatible dict."""
+        return asdict(self)
+
+
+def status_keys() -> list[tuple[int, int]]:
+    """List the properties that are needed for a status.
+
+    Returns:
+        (siid, piid) pairs without duplicates.
+    """
+    keys = list(PROPERTIES.values())
+    for pair in CONSUMABLES.values():
+        keys.extend(pair)
+    return keys
+
+
+def _name(names: dict[int, str], value: Any) -> str | None:
+    """Translate a number into its name.
+
+    Args:
+        names: Table from ``codes.py``.
+        value: Number sent by the robot or None.
+
+    Returns:
+        Name, "unknown_<value>" without an entry, None without a value.
+    """
+    if value is None:
+        return None
+    return names.get(value, f"unknown_{value}")
+
+
+def _error_code(values: dict[tuple[int, int], Any], flags: set[str], charging: bool) -> int | None:
+    """Determine the current error.
+
+    Args:
+        values: Raw values of the robot.
+        flags: Special features of the model (codes.MODEL_FLAGS).
+        charging: Whether the robot is on the charger.
+
+    Returns:
+        Error number, 0 = none, None = not reported.
+    """
+    code = values.get(PROPERTIES["error"])
+    first = str(values.get(PROPERTIES["faults"]) or "").split(",")[0].strip()
+    if first.isdigit() and first != "0":
+        code = int(first)
+    if "LEGACY_WARNINGS" in flags:
+        code = {84: 85, 85: 86}.get(code, code)     # numbered differently
+    if code == 68 and values.get(PROPERTIES["station"]) is not None:
+        code = 0                       # "remove mop" has no meaning with a washing station
+    if code == 122 or (code == 20 and charging):  # placeholder / battery low while charging
+        code = 0
+    return code
+
+
+def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus:
+    """Convert raw property values into a status.
+
+    Args:
+        model: Model id of the robot.
+        values: (siid, piid) -> value; missing entries were not reported.
+
+    Returns:
+        The status.
+    """
+    flags = codes.MODEL_FLAGS.get(model, set())
+    raw = {name: values.get(key) for name, key in PROPERTIES.items()}
+
+    charging = _name(codes.CHARGING, raw["charging"])
+    if charging == "charging" and raw["battery"] == 100:
+        # the robot keeps reporting "charging" although the battery is full
+        charging = "charging_completed"
+
+    mode = None
+    if "MOP_PAD_LIFTING" in flags and isinstance(raw["cleaning_mode"], int):
+        # packed: bits 0-1 mode, bits 8-15 mop washing interval, bits 16+ mop humidity
+        mode = _LIFTING_MODES[raw["cleaning_mode"] & 3]
+
+    error_code = _error_code(values, flags, charging in ("charging", "charging_completed"))
+    return VacuumStatus(
+        state=_name(codes.STATES, raw["state"]),
+        error_code=error_code,
+        error=_name(codes.ERRORS, error_code) if error_code else None,
+        battery=raw["battery"],
+        charging=charging,
+        cleaning_mode=mode,
+        suction=_name(codes.SUCTION_LEVELS, raw["suction"]),
+        cleaned_area=raw["cleaned_area"],
+        cleaning_time=raw["cleaning_time"],
+        station=_name(codes.STATION_STATES, raw["station"]),
+        consumables={
+            name: Consumable(values.get(percent), values.get(hours))
+            for name, (percent, hours) in CONSUMABLES.items()
+            if values.get(percent) is not None or values.get(hours) is not None
+        },
+        raw={f"{s}.{p}": value for (s, p), value in sorted(values.items())},
+    )
