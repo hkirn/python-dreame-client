@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from . import codes
+from .errors import NotSupportedError
 
 _IDS = codes.PROPERTY_IDS
 
@@ -21,6 +23,8 @@ PROPERTIES: dict[str, tuple[int, int]] = {
     "faults": _IDS["FAULTS"],
     "cleaning_mode": _IDS["CLEANING_MODE"],
     "station": _IDS["SELF_WASH_BASE_STATUS"],
+    "room_settings": _IDS["CUSTOMIZED_CLEANING"],
+    "switches": _IDS["AUTO_SWITCH_SETTINGS"],
 }
 
 #: name -> ((siid, piid) of the percentage, (siid, piid) of the hours left)
@@ -34,6 +38,10 @@ CONSUMABLES: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {
 
 #: Cleaning mode in the lowest two bits of robots that lift their mop pads
 _LIFTING_MODES = {0: "sweeping_and_mopping", 1: "mopping", 2: "sweeping", 3: "mopping_after_sweeping"}
+#: Names for DreameCloud.set_cleaning_mode()
+CLEANING_MODES = tuple(_LIFTING_MODES.values())
+#: Names for DreameCloud.set_suction()
+SUCTION_LEVELS = tuple(codes.SUCTION_LEVELS.values())
 
 
 @dataclass(frozen=True)
@@ -133,6 +141,10 @@ class VacuumStatus:
         charging: "charging", "not_charging", "charging_completed", "return_to_charge".
         cleaning_mode: E.g. "sweeping"; None if the format of the model is not known.
         suction: Suction level, e.g. "standard".
+        max_suction: Whether the robot ignores ``suction`` and uses its maximum.
+        cleangenius: Whether CleanGenius is on; the robot then chooses mode and suction.
+        room_settings: Whether the rooms have settings of their own, which replace mode
+            and suction. They have no effect while CleanGenius is on.
         cleaned_area: Cleaned area in m² of the current cleaning. The robot keeps it for
             a while after the end and then resets it to 0.
         cleaning_time: Duration in min of the current cleaning, reset like cleaned_area.
@@ -148,6 +160,9 @@ class VacuumStatus:
     charging: str | None
     cleaning_mode: str | None
     suction: str | None
+    max_suction: bool | None
+    cleangenius: bool | None
+    room_settings: bool | None
     cleaned_area: int | None
     cleaning_time: int | None
     station: str | None
@@ -184,6 +199,48 @@ def _name(names: dict[int, str], value: Any) -> str | None:
     if value is None:
         return None
     return names.get(value, f"unknown_{value}")
+
+
+def cleaning_mode_value(model: str, current: Any, mode: str) -> int:
+    """Put a cleaning mode into the packed value of the robot.
+
+    Args:
+        model: Model id of the robot.
+        current: Value of CLEANING_MODE that was just read. Its other bits hold settings
+            of the mop washing and stay as they are.
+        mode: Name from CLEANING_MODES.
+
+    Returns:
+        New value of CLEANING_MODE.
+
+    Raises:
+        ValueError: Unknown name.
+        NotSupportedError: The format of the model is not known or there is no value.
+    """
+    if mode not in CLEANING_MODES:
+        raise ValueError(f"unknown cleaning mode {mode!r}")
+    if "MOP_PAD_LIFTING" not in codes.MODEL_FLAGS.get(model, set()):
+        raise NotSupportedError(f"the cleaning mode of {model} cannot be changed")
+    if type(current) is not int:
+        raise NotSupportedError("the robot did not report its cleaning mode")
+    return current & ~3 | next(n for n, name in _LIFTING_MODES.items() if name == mode)
+
+
+def switches(value: Any) -> dict[str, Any]:
+    """Decode the property AUTO_SWITCH_SETTINGS.
+
+    Args:
+        value: JSON text of the robot, a list of ``{"k": key, "v": value}`` or a single
+            one; anything else counts as not reported.
+
+    Returns:
+        Key (see codes.SWITCH_KEYS) -> value.
+    """
+    try:
+        items = json.loads(value)
+        return {i["k"]: i["v"] for i in (items if isinstance(items, list) else [items])}
+    except (KeyError, TypeError, ValueError):
+        return {}
 
 
 def _error_code(values: dict[tuple[int, int], Any], flags: set[str], charging: bool) -> int | None:
@@ -233,6 +290,10 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         # packed: bits 0-1 mode, bits 8-15 mop washing interval, bits 16+ mop humidity
         mode = _LIFTING_MODES[raw["cleaning_mode"] & 3]
 
+    switch = {name: switches(raw["switches"]).get(key) for name, key in codes.SWITCH_KEYS.items()}
+    genius, maximum = switch["CLEANGENIUS"], switch["MAX_SUCTION_POWER"]
+    rooms = raw["room_settings"]
+
     error_code = _error_code(values, flags, charging in ("charging", "charging_completed"))
     return VacuumStatus(
         state=_name(codes.STATES, raw["state"]),
@@ -242,6 +303,9 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         charging=charging,
         cleaning_mode=mode,
         suction=_name(codes.SUCTION_LEVELS, raw["suction"]),
+        max_suction=None if maximum is None else maximum == 1,
+        cleangenius=genius > 0 if isinstance(genius, int) else None,
+        room_settings=None if rooms is None else bool(rooms),
         cleaned_area=raw["cleaned_area"],
         cleaning_time=raw["cleaning_time"],
         station=_name(codes.STATION_STATES, raw["station"]),

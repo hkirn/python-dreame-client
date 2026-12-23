@@ -41,8 +41,10 @@ PROPERTIES = [
     "SUCTION_LEVEL", "FAULTS", "CLEANING_MODE", "SELF_WASH_BASE_STATUS",
     "MAIN_BRUSH_LEFT", "MAIN_BRUSH_TIME_LEFT", "SIDE_BRUSH_LEFT", "SIDE_BRUSH_TIME_LEFT",
     "FILTER_LEFT", "FILTER_TIME_LEFT", "SENSOR_DIRTY_LEFT", "SENSOR_DIRTY_TIME_LEFT",
-    "MOP_PAD_LEFT", "MOP_PAD_TIME_LEFT",
+    "MOP_PAD_LEFT", "MOP_PAD_TIME_LEFT", "CUSTOMIZED_CLEANING", "AUTO_SWITCH_SETTINGS",
 ]
+#: keys used by the library inside the property AUTO_SWITCH_SETTINGS
+SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER"]
 #: actions used by the library
 ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE"]
 #: models whose special features the library evaluates
@@ -54,13 +56,17 @@ WATCHED = {
     "dreame/protocol.py": {"DreameVacuumDreameHomeCloudProtocol": [
         "login", "request", "send", "get_devices", "get_api_url", "_api_call", "_auth_failure",
         "_base_headers", "_auth_headers", "_spliced", "_signed", "_s"],
-        "DreameVacuumProtocol": ["action"]},
+        "DreameVacuumProtocol": ["action", "set_property", "_set_properties"]},
     "dreame/device.py": {
         "DreameVacuumDevice": ["split_group_value", "_cleaning_mode_changed", "_faults_changed",
                                "_request_properties", "start", "pause", "stop",
-                               "return_to_base", "locate"],
+                               "return_to_base", "locate", "combine_group_value",
+                               "set_cleaning_mode", "_update_cleaning_mode",
+                               "set_suction_level", "_update_suction_level",
+                               "set_auto_switch_property", "_auto_switch_settings_changed"],
         "DreameVacuumDeviceStatus": ["state", "error", "charging_status", "suction_level",
-                                     "self_wash_base_status"]},
+                                     "self_wash_base_status", "max_suction_power",
+                                     "cleangenius_cleaning", "customized_cleaning"]},
 }
 
 
@@ -215,6 +221,9 @@ def generate() -> str:
     lines += ["", "#: property -> (siid, piid)", "PROPERTY_IDS = {"]
     lines += [f'    "{name}": {ids},' for name, ids
               in mapped_ids(types, "DreameVacuumProperty", "piid", PROPERTIES).items()]
+    switches = enum_values(find_class(types, "DreameVacuumAutoSwitchProperty"))
+    lines += ["}", "", "#: setting -> key inside the property AUTO_SWITCH_SETTINGS", "SWITCH_KEYS = {"]
+    lines += [f'    "{name}": "{switches[name]}",' for name in SWITCHES]
     lines += ["}", "", "#: action -> (siid, aiid)", "ACTION_IDS = {"]
     lines += [f'    "{name}": {ids},' for name, ids
               in mapped_ids(types, "DreameVacuumAction", "aiid", ACTIONS).items()]

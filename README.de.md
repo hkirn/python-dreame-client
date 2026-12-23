@@ -7,6 +7,7 @@ die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle 
 
 - Login, Geräteliste, Status, Verschleißteile
 - Start, Pause, Stopp, zurück zur Station, Orten
+- Reinigungsmodus und Saugstufe einstellen
 - Asynchron, nur zwei direkte Abhängigkeiten (`httpx`, `pycryptodome`), kein Home Assistant
 - Das Passwort muss nicht gespeichert werden: Die Anmeldung wird über Tokens erneuert
 
@@ -19,7 +20,7 @@ die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle 
 |---|---|
 | L10s Ultra Gen 2 (`dreame.vacuum.r2469x`, Firmware 4.3.9_1642, Region `eu`) | getestet |
 | L10s Ultra Gen 2 (`dreame.vacuum.r2469a`) | gleiche Modelldaten, nicht getestet |
-| andere Saugroboter in der Dreamehome-App | funktionieren vielleicht, nicht getestet; der Reinigungsmodus erscheint nur als Rohwert |
+| andere Saugroboter in der Dreamehome-App | funktionieren vielleicht, nicht getestet; der Reinigungsmodus erscheint nur als Rohwert und lässt sich nicht einstellen |
 | Geräte in der App von Xiaomi Home, MOVA oder Trouver | nicht unterstützt |
 
 Der Roboter wird immer über die Dreame-Cloud angesprochen, einen lokalen Zugriff
@@ -90,6 +91,23 @@ Sendet **einen** Befehl und zeigt drei Sekunden später den Zustand.
 | `dock` | beendet die Reinigung, der Roboter fährt zur Station |
 | `locate` | gibt einen Ton aus, der Roboter fährt nicht |
 
+Genauso lassen sich zwei Einstellungen ändern. Der Roboter fährt dabei nicht:
+
+```bash
+.venv/bin/dreame-control mode sweeping
+```
+
+| Einstellung | Werte |
+|---|---|
+| `mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
+| `suction` | `quiet`, `standard`, `strong`, `turbo`; schaltet auch die maximale Saugkraft aus |
+
+Sie gelten für die nächste Reinigung. Den Modus nicht während einer Reinigung ändern.
+Solange in der Dreamehome-App **CleanGenius** oder **Einstellungen pro Raum** aktiv
+sind, übergeht der Roboter beides; `dreame-control` und `dreame-status` zeigen das an.
+Exit-Code 1 bedeutet auch, dass der Roboter eine Einstellung angenommen hat, aber noch
+den alten Wert meldet.
+
 `--user`, `--region` und `--save-login` wie oben. `--vacuum NAME` wählt den
 Roboter aus, wenn das Konto mehrere hat.
 
@@ -137,6 +155,7 @@ asyncio.run(main())
 | `get_status(device)` | `VacuumStatus`, siehe unten |
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
+| `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | Einstellungen; Namen in `CLEANING_MODES` und `SUCTION_LEVELS` |
 | `close()` | Verbindungen schließen; mit `async with` nicht nötig |
 
 ### VacuumStatus
@@ -152,6 +171,8 @@ Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen 
 | `charging` | `charging`, `not_charging`, `charging_completed`, `return_to_charge` |
 | `cleaning_mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
 | `suction` | `quiet`, `standard`, `strong`, `turbo` |
+| `max_suction` | der Roboter saugt mit maximaler Kraft statt mit `suction` |
+| `cleangenius`, `room_settings` | aktiv = der Roboter übergeht `cleaning_mode` und `suction` |
 | `cleaned_area`, `cleaning_time` | m² und min der laufenden Reinigung; einige Zeit nach dem Ende wieder 0 |
 | `station` | was die Station mit den Mopps macht, z. B. `idle`, `washing`, `drying` |
 | `consumables` | Name → `Consumable(percent, hours)` |
@@ -196,6 +217,7 @@ Alle Fehler sind Unterklassen von `DreameError`.
 | `RequestError` | die Cloud meldet einen Fehler (`code`) |
 | `DeviceUnavailableError` | der Roboter antwortet nicht, z. B. weil er offline ist |
 | `CommandError` | der Roboter lehnt den Befehl ab (`code`) |
+| `NotSupportedError` | bei diesem Modell nicht einstellbar, nichts gesendet |
 | `NotConfirmedError` | Befehl gesendet, aber unklar, ob der Roboter ihn ausführt |
 
 ## Sicherheit
@@ -210,12 +232,13 @@ Alle Fehler sind Unterklassen von `DreameError`.
 
 ## Bekannte Grenzen
 
-- Nur der Reinigungsmodus „Saugen und Wischen“ wurde mit der App verglichen, die
-  übrigen folgen dem Originalcode.
+- Die Modi `sweeping` und `sweeping_and_mopping` und die Saugstufen `quiet` und `standard`
+  wurden am echten Roboter eingestellt und mit der App verglichen. Die übrigen Werte
+  folgen dem Originalcode.
 - Der getestete Roboter meldet keinen Wert für die Wischpads.
 - Wie lange eine gespeicherte Anmeldung ohne Nutzung gültig bleibt, ist unbekannt.
-- Noch nicht enthalten: einzelne Räume reinigen, Einstellungen ändern, Live-Updates,
-  Karte, Reinigungsverlauf.
+- Noch nicht enthalten: einzelne Räume reinigen, Wischfeuchte und andere Einstellungen,
+  Live-Updates, Karte, Reinigungsverlauf.
 
 ## Entwicklung
 

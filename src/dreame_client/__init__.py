@@ -8,16 +8,18 @@ from .errors import (
     DreameError,
     NoConnectionError,
     NotConfirmedError,
+    NotSupportedError,
     RateLimitedError,
     RequestError,
     ServerError,
 )
-from .models import Consumable, Device, Session, VacuumStatus
+from .models import CLEANING_MODES, SUCTION_LEVELS, Consumable, Device, Session, VacuumStatus
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
-    "AuthError", "CommandError", "Consumable", "Device", "DeviceUnavailableError", "DreameCloud",
-    "DreameError", "NoConnectionError", "NotConfirmedError", "RateLimitedError", "RequestError", "ServerError", "Session",
-    "VacuumStatus",
+    "CLEANING_MODES", "SUCTION_LEVELS", "AuthError", "CommandError", "Consumable", "Device",
+    "DeviceUnavailableError", "DreameCloud", "DreameError", "NoConnectionError",
+    "NotConfirmedError", "NotSupportedError", "RateLimitedError", "RequestError", "ServerError",
+    "Session", "VacuumStatus",
 ]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 – 2026-12-24
+
+- `set_cleaning_mode()` and `set_suction()`, `dreame-control mode` and `suction`
+- `VacuumStatus`: `max_suction`, `cleangenius`, `room_settings`
+- `NotSupportedError`
+
 ## 0.2.0 – 2026-12-23
 
 - Repository and package are now called `python-dreame-client` / `dreame_client`

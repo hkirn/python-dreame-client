@@ -7,6 +7,7 @@ are registered in the **Dreamehome** app: read the status and send basic command
 
 - Login, device list, status, wearing parts
 - Start, pause, stop, return to the station, locate
+- Set the cleaning mode and the suction level
 - Asynchronous, only two direct dependencies (`httpx`, `pycryptodome`), no Home Assistant
 - The password does not have to be stored: the login is renewed with tokens
 
@@ -19,7 +20,7 @@ are registered in the **Dreamehome** app: read the status and send basic command
 |---|---|
 | L10s Ultra Gen 2 (`dreame.vacuum.r2469x`, firmware 4.3.9_1642, region `eu`) | tested |
 | L10s Ultra Gen 2 (`dreame.vacuum.r2469a`) | same model data, not tested |
-| other vacuums in the Dreamehome app | may work, not tested; the cleaning mode is only shown as a raw value |
+| other vacuums in the Dreamehome app | may work, not tested; the cleaning mode is only shown as a raw value and cannot be set |
 | devices in the Xiaomi Home, MOVA or Trouver app | not supported |
 
 The robot is always reached through the Dreame cloud; there is no local access.
@@ -90,6 +91,22 @@ Sends **one** command and shows the state three seconds later.
 | `dock` | end the cleaning, the robot returns to its station |
 | `locate` | play a sound, the robot does not move |
 
+Two settings can be changed the same way. The robot does not move:
+
+```bash
+.venv/bin/dreame-control mode sweeping
+```
+
+| Setting | Values |
+|---|---|
+| `mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
+| `suction` | `quiet`, `standard`, `strong`, `turbo`; also switches off the maximum suction |
+
+They count for the next cleaning. Do not change the mode during a cleaning. While
+**CleanGenius** or **settings per room** are on in the Dreamehome app, the robot
+ignores both; `dreame-control` and `dreame-status` show that. Exit code 1 also means
+that the robot accepted a setting but still reports the old value.
+
 `--user`, `--region` and `--save-login` work as above. `--vacuum NAME` selects
 the robot if the account has several.
 
@@ -137,6 +154,7 @@ asyncio.run(main())
 | `get_status(device)` | `VacuumStatus`, see below |
 | `get_properties(device, keys)` | raw values for `(siid, piid)` pairs |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | commands |
+| `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | settings; names in `CLEANING_MODES` and `SUCTION_LEVELS` |
 | `close()` | close the connections; not needed with `async with` |
 
 ### VacuumStatus
@@ -152,6 +170,8 @@ A value the robot did not report is `None`. Unknown numbers appear as
 | `charging` | `charging`, `not_charging`, `charging_completed`, `return_to_charge` |
 | `cleaning_mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
 | `suction` | `quiet`, `standard`, `strong`, `turbo` |
+| `max_suction` | the robot uses its maximum instead of `suction` |
+| `cleangenius`, `room_settings` | on = the robot ignores `cleaning_mode` and `suction` |
 | `cleaned_area`, `cleaning_time` | m² and min of the current cleaning; reset to 0 some time after the end |
 | `station` | what the station does with the mops, e.g. `idle`, `washing`, `drying` |
 | `consumables` | name → `Consumable(percent, hours)` |
@@ -196,6 +216,7 @@ Every error is a subclass of `DreameError`.
 | `RequestError` | the cloud reported an error (`code`) |
 | `DeviceUnavailableError` | the robot did not answer, e.g. it is offline |
 | `CommandError` | the robot refused the command (`code`) |
+| `NotSupportedError` | the setting cannot be changed on this model, nothing was sent |
 | `NotConfirmedError` | command sent, but it is unknown whether the robot carries it out |
 
 ## Security
@@ -210,11 +231,12 @@ Every error is a subclass of `DreameError`.
 
 ## Known limits
 
-- Only the cleaning mode "sweeping and mopping" was compared with the app, the
-  other modes follow the original code.
+- The modes `sweeping` and `sweeping_and_mopping` and the suction levels `quiet` and
+  `standard` were set on the real robot and compared with the app. The other values
+  follow the original code.
 - The tested robot reports no value for the mop pads.
 - It is not known how long a saved login stays valid without being used.
-- Not implemented: cleaning single rooms, changing settings, live updates, map,
+- Not implemented: cleaning single rooms, mop humidity and other settings, live updates, map,
   cleaning history.
 
 ## Development

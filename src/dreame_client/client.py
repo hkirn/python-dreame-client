@@ -23,7 +23,16 @@ from .errors import (
     RequestError,
     ServerError,
 )
-from .models import Device, Session, VacuumStatus, parse_status, status_keys
+from .models import (
+    SUCTION_LEVELS,
+    Device,
+    Session,
+    VacuumStatus,
+    cleaning_mode_value,
+    parse_status,
+    status_keys,
+    switches,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -418,13 +427,105 @@ class DreameCloud:
         """
         await self.login()      # its failures happen before the command is sent
         params = protocol.action_params(device.id, *codes.ACTION_IDS[action])
+        self._check(await self._send_once(device, "action", params))
+
+    # ---- settings --------------------------------------------------------
+    async def set_cleaning_mode(self, device: Device, mode: str) -> None:
+        """Choose what the next cleaning does. Nothing is sent if it is set already.
+
+        Has no effect while CleanGenius or room settings are on, see
+        :class:`VacuumStatus`. Do not change it during a cleaning.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            mode: Name from CLEANING_MODES.
+
+        Raises:
+            ValueError: Unknown name.
+            NotSupportedError: The model stores the mode in an unknown way.
+            DreameError: As for :meth:`start`.
+        """
+        cleaning_mode_value(device.model, 0, mode)      # wrong names fail before reading
+        key = codes.PROPERTY_IDS["CLEANING_MODE"]
+        current = (await self.get_properties(device, [key])).get(key)
+        value = cleaning_mode_value(device.model, current, mode)
+        if value != current:
+            await self._set_property(device, "CLEANING_MODE", value)
+
+    async def set_suction(self, device: Device, level: str) -> None:
+        """Choose the suction level; this also switches off the maximum suction.
+
+        Has no effect while CleanGenius or room settings are on, see
+        :class:`VacuumStatus`.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            level: Name from SUCTION_LEVELS.
+
+        Raises:
+            ValueError: Unknown name.
+            DreameError: As for :meth:`start`.
+        """
+        if level not in SUCTION_LEVELS:
+            raise ValueError(f"unknown suction level {level!r}")
+        key = codes.PROPERTY_IDS["AUTO_SWITCH_SETTINGS"]
+        maximum = codes.SWITCH_KEYS["MAX_SUCTION_POWER"]
+        if switches((await self.get_properties(device, [key])).get(key)).get(maximum) == 1:
+            await self._set_property(device, "AUTO_SWITCH_SETTINGS",
+                                     json.dumps({"k": maximum, "v": 0}, separators=(",", ":")))
+        number = next(n for n, name in codes.SUCTION_LEVELS.items() if name == level)
+        await self._set_property(device, "SUCTION_LEVEL", number)
+
+    async def _set_property(self, device: Device, name: str, value: Any) -> None:
+        """Change a property of the robot, sent exactly once.
+
+        Args:
+            device: Robot that receives it.
+            name: Name from codes.PROPERTY_IDS.
+            value: New raw value.
+
+        Raises:
+            DreameError: As for :meth:`_command`.
+        """
+        await self.login()
+        params = protocol.property_params(device.id, *codes.PROPERTY_IDS[name], value)
+        result = await self._send_once(device, "set_properties", params)
+        self._check(result[0] if isinstance(result, list) and result else None)
+
+    async def _send_once(self, device: Device, method: str, params: Any) -> Any:
+        """Pass a changing request on to the robot without ever repeating it.
+
+        Args:
+            device: Robot that receives it.
+            method: Method name of the robot.
+            params: Parameters of the method.
+
+        Returns:
+            Result sent by the robot, None if there is none.
+
+        Raises:
+            NotConfirmedError: No usable answer of the cloud after sending.
+            DreameError: The cloud reported an error.
+        """
         try:
-            data = await self._call(*self._message(device, "action", params), repeat=False)
+            data = await self._call(*self._message(device, method, params), repeat=False)
         except RateLimitedError:
             raise
         except (NoConnectionError, ServerError) as ex:
             raise NotConfirmedError(f"no confirmation from the robot: {ex}") from ex
-        result = data.get("result") if isinstance(data, dict) else None
+        return data.get("result") if isinstance(data, dict) else None
+
+    @staticmethod
+    def _check(result: Any) -> None:
+        """Check the answer of the robot to a changing request.
+
+        Args:
+            result: Result for one action or property.
+
+        Raises:
+            CommandError: The robot refused it.
+            NotConfirmedError: The answer has no code.
+        """
         if not isinstance(result, dict) or "code" not in result:
             raise NotConfirmedError("the robot did not confirm the command")
         if result["code"] != 0:

@@ -18,7 +18,7 @@ from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
 from dreame_client import protocol
-from dreame_client.models import Session
+from dreame_client.models import Session, cleaning_mode_value
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import sync_upstream  # noqa: E402
@@ -125,6 +125,45 @@ class UpstreamTest(unittest.TestCase):
         obj.action(7, 1)
         obj.send.assert_called_once_with(
             "action", parameters=protocol.action_params("1", 7, 1), retry_count=mock.ANY)
+
+    def test_cleaning_mode(self):
+        """The packed cleaning mode for all modes and mop humidities."""
+        source = sync_upstream.find_class(sync_upstream.parse("dreame/device.py"),
+                                          "DreameVacuumDevice")
+        module = ast.parse("class DreameVacuumDevice: pass")
+        names = {"split_group_value", "combine_group_value", "_update_cleaning_mode"}
+        module.body[0].body = [n for n in source.body if getattr(n, "name", "") in names]
+        scope = {"DreameVacuumProperty": mock.Mock()}
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        obj = scope["DreameVacuumDevice"]()
+        obj.capability = mock.Mock(self_wash_base=True, mop_pad_lifting=True)
+        numbers = {"sweeping": 0, "mopping": 1, "sweeping_and_mopping": 2,
+                   "mopping_after_sweeping": 3}
+        for humidity in (1, 2, 3):
+            for old in range(4):
+                current = humidity << 16 | 15 << 8 | old
+                obj.get_property = lambda prop: current
+                obj.set_property = lambda prop, value: value
+                for mode, number in numbers.items():
+                    self.assertEqual(
+                        cleaning_mode_value("dreame.vacuum.r2469x", current, mode),
+                        obj._update_cleaning_mode(number))
+
+    def test_set_property(self):
+        """Parameters to change a property."""
+        source = sync_upstream.find_class(sync_upstream.parse("dreame/protocol.py"),
+                                          "DreameVacuumProtocol")
+        module = ast.parse("class Original: pass")
+        module.body[0].body = [n for n in source.body
+                               if getattr(n, "name", "") in ("set_property", "_set_properties")]
+        scope = {"_LOGGER": mock.Mock(), "Any": Any}
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        obj = scope["Original"]()
+        obj.dreame_cloud, obj.cloud, obj.send = True, mock.Mock(device_id=1), mock.Mock()
+        obj.set_property(4, 4, 2)
+        obj.send.assert_called_once_with(
+            "set_properties", parameters=protocol.property_params("1", 4, 4, 2),
+            retry_count=mock.ANY)
 
     def test_codes_are_up_to_date(self):
         """codes.py was generated from the current submodule."""

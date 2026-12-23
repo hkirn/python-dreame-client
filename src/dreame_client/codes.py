@@ -270,6 +270,14 @@ PROPERTY_IDS = {
     "SENSOR_DIRTY_TIME_LEFT": (16, 2),
     "MOP_PAD_LEFT": (18, 1),
     "MOP_PAD_TIME_LEFT": (18, 2),
+    "CUSTOMIZED_CLEANING": (4, 26),
+    "AUTO_SWITCH_SETTINGS": (4, 50),
+}
+
+#: setting -> key inside the property AUTO_SWITCH_SETTINGS
+SWITCH_KEYS = {
+    "CLEANGENIUS": "SmartHost",
+    "MAX_SUCTION_POWER": "SuctionMax",
 }
 
 #: action -> (siid, aiid)

@@ -148,6 +148,21 @@ def action_params(did: str, siid: int, aiid: int) -> dict[str, Any]:
     return {"did": did, "siid": siid, "aiid": aiid, "in": []}
 
 
+def property_params(did: str, siid: int, piid: int, value: Any) -> list[dict[str, Any]]:
+    """Build the parameters to change a property of the robot.
+
+    Args:
+        did: Device id.
+        siid: Service id, see codes.PROPERTY_IDS.
+        piid: Property id, see codes.PROPERTY_IDS.
+        value: New raw value.
+
+    Returns:
+        Parameters of the method "set_properties".
+    """
+    return [{"did": did, "siid": siid, "piid": piid, "value": value}]
+
+
 def password_body(username: str, password: str) -> str:
     """Build the body of a login with password.
 

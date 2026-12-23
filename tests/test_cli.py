@@ -96,6 +96,22 @@ class CliTest(unittest.TestCase):
         self.assertEqual((code, self.server.actions), (0, [(7, 1)]))
         self.assertIn("State: charging completed", out)
 
+    def test_settings(self):
+        """A setting is sent and read again; wrong values send nothing."""
+        code, out, _ = self.control("mode", "sweeping")
+        self.assertEqual((code, self.server.changes), (0, [(4, 23, 3842)]))
+        self.assertIn("Cleaning mode: sweeping, suction: standard", out)
+        self.assertNotIn("CleanGenius", out)
+        self.server.robot[4, 26] = 1
+        self.assertIn("replace mode and suction", self.control("suction", "quiet")[1])
+        self.server.changes.clear()
+        for args in (("mode",), ("mode", "quiet"), ("start", "quiet")):
+            with self.assertRaises(SystemExit):
+                self.control(*args)
+        self.assertEqual((self.server.changes, self.server.actions), ([], []))
+        self.server.change_answer = [{"code": 0}]       # accepted, but without effect
+        self.assertEqual(self.control("suction", "turbo")[0], 1)
+
     def test_control_errors(self):
         """Wrong names send nothing; unclear and refused have their own codes."""
         self.assertEqual(self.control("start", "--vacuum", "Other")[0], 3)

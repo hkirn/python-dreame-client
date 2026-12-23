@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable
 
 from .client import DreameCloud
 from .errors import AuthError, DreameError, NotConfirmedError
-from .models import Device, Session, VacuumStatus
+from .models import CLEANING_MODES, SUCTION_LEVELS, Device, Session, VacuumStatus
 
 
 def session_file() -> pathlib.Path:
@@ -98,7 +98,9 @@ def _text(device: Device, status: VacuumStatus | None) -> str:
         ("Battery", unit(status.battery, "%")),
         ("Charging", words(status.charging)),
         ("Cleaning mode", mode),
-        ("Suction", words(status.suction)),
+        ("Suction", "maximum" if status.max_suction else words(status.suction)),
+        ("CleanGenius", "on" if status.cleangenius else None),
+        ("Room settings", "on" if status.room_settings else None),
         ("Cleaned area", unit(status.cleaned_area, "m²")),
         ("Cleaning time", unit(status.cleaning_time, "min")),
         ("Mop station", words(status.station)),
@@ -117,6 +119,11 @@ COMMANDS = {
     "stop": ("stop", "end the cleaning, the robot stays where it is"),
     "dock": ("return_to_dock", "end the cleaning and return to the station"),
     "locate": ("locate", "play a sound, the robot does not move"),
+}
+#: setting -> (method of DreameCloud, allowed values, field of VacuumStatus, help)
+SETTINGS = {
+    "mode": ("set_cleaning_mode", CLEANING_MODES, "cleaning_mode", "what the next cleaning does"),
+    "suction": ("set_suction", SUCTION_LEVELS, "suction", "suction level"),
 }
 #: Waiting time (s) after a command before the state is read
 SETTLE_SECONDS = 3
@@ -156,14 +163,15 @@ async def _status(cloud: DreameCloud, args: argparse.Namespace) -> int:
 
 
 async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
-    """Send one command to one robot and show its state afterwards.
+    """Send one command or setting to one robot and show the result afterwards.
 
     Args:
         cloud: Client.
         args: Command line options.
 
     Returns:
-        Exit code: 0 = the robot accepted the command, 3 = no unambiguous robot.
+        Exit code: 0 = the robot accepted it, 1 = it accepted a setting but reports
+        another value, 3 = no unambiguous robot.
     """
     devices = await cloud.list_vacuums()
     found = [d for d in devices if args.vacuum in (None, d.name)]
@@ -172,7 +180,11 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
         print(f"Choose one robot with --vacuum NAME. Available: {names}", file=sys.stderr)
         return 3
     device = found[0]
-    await getattr(cloud, COMMANDS[args.command][0])(device)
+    setting = SETTINGS.get(args.command)
+    if setting:
+        await getattr(cloud, setting[0])(device, args.value)
+    else:
+        await getattr(cloud, COMMANDS[args.command][0])(device)
     print(f"{device.name}: {args.command} accepted")
     await asyncio.sleep(SETTLE_SECONDS)
     try:
@@ -181,6 +193,14 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
         print(f"The state could not be read: {ex}", file=sys.stderr)
     else:
         print(f"State: {(status.state or 'unknown').replace('_', ' ')}")
+        if setting:
+            print(f"Cleaning mode: {status.cleaning_mode}, suction: {status.suction}")
+            if status.cleangenius or status.room_settings:
+                print("CleanGenius or room settings are on in the Dreamehome app, "
+                      "they replace mode and suction.")
+            if getattr(status, setting[2]) != args.value:
+                print("The robot does not report the new value.", file=sys.stderr)
+                return 1
     return 0
 
 
@@ -291,13 +311,22 @@ def control_main(argv: list[str] | None = None) -> int:
     Returns:
         Exit code, see :func:`_execute` and :func:`_control`.
     """
-    parser = _parser("dreame-control", "Send a command to a Dreame robot vacuum.")
+    parser = _parser("dreame-control", "Send a command or a setting to a Dreame robot vacuum.")
     parser.formatter_class = argparse.RawDescriptionHelpFormatter
     parser.epilog = "commands:\n" + "\n".join(
         f"  {name:8} {text}" for name, (_, text) in COMMANDS.items())
-    parser.add_argument("command", choices=COMMANDS)
+    parser.epilog += "\n\nsettings with their values:\n" + "\n".join(
+        f"  {name:8} {text}: {', '.join(values)}"
+        for name, (_, values, _, text) in SETTINGS.items())
+    parser.add_argument("command", choices=[*COMMANDS, *SETTINGS])
+    parser.add_argument("value", nargs="?", help="new value, only for settings")
     parser.add_argument("--vacuum", metavar="NAME", help="name of the robot if there are several")
-    return _execute(parser.parse_args(argv), _control)
+    args = parser.parse_args(argv)
+    values = SETTINGS[args.command][1] if args.command in SETTINGS else (None,)
+    if args.value not in values:
+        parser.error(f"{args.command} needs one of: {', '.join(values)}"
+                     if args.command in SETTINGS else f"{args.command} takes no value")
+    return _execute(args, _control)
 
 
 if __name__ == "__main__":

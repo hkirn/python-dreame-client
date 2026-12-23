@@ -61,6 +61,10 @@ class CommandError(DreameError):
         self.code = code
 
 
+class NotSupportedError(DreameError):
+    """The library does not know how this model stores the setting; nothing was sent."""
+
+
 class NotConfirmedError(DreameError):
     """A command was sent but there was no usable answer.
 

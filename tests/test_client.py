@@ -3,6 +3,7 @@
 import json
 import time
 import unittest
+from dataclasses import replace
 from unittest import mock
 from urllib.parse import parse_qs
 
@@ -15,6 +16,7 @@ from dreame_client import (
     DreameCloud,
     NoConnectionError,
     NotConfirmedError,
+    NotSupportedError,
     RateLimitedError,
     RequestError,
     Session,
@@ -23,7 +25,8 @@ from dreame_client import (
 # values read from a real L10s Ultra Gen 2 (r2469x), consumables made up
 ROBOT = {
     (2, 1): 13, (2, 2): 0, (3, 1): 100, (3, 2): 1, (4, 2): 65, (4, 3): 37, (4, 4): 1,
-    (4, 23): 3840, (4, 25): 0, (9, 1): 250, (9, 2): 83, (11, 1): 70, (11, 2): 105,
+    (4, 23): 3840, (4, 26): 0,
+    (4, 50): '[{"k":"SmartHost","v":0},{"k":"SuctionMax","v":1}]', (4, 25): 0, (9, 1): 250, (9, 2): 83, (11, 1): 70, (11, 2): 105,
 }
 
 
@@ -41,6 +44,9 @@ class FakeServer:
         self.batches = []
         self.actions = []           # (siid, aiid) of received commands
         self.action_answer = {"code": 0}
+        self.robot = dict(ROBOT)
+        self.changes = []           # (siid, piid, value) of received settings
+        self.change_answer = None   # replacement for the answer, or an exception
 
     def __call__(self, request):
         """Answer a request."""
@@ -69,14 +75,24 @@ class FakeServer:
             if isinstance(self.action_answer, Exception):
                 raise self.action_answer
             return httpx.Response(200, json={"code": 0, "data": {"result": self.action_answer}})
+        if body["data"]["method"] == "set_properties":
+            [params] = body["data"]["params"]
+            assert params["did"] == "7"
+            self.changes.append((params["siid"], params["piid"], params["value"]))
+            if isinstance(self.change_answer, Exception):
+                raise self.change_answer
+            answer = self.change_answer or [{**params, "code": 0}]
+            if not self.change_answer and params["piid"] != 50:
+                self.robot[params["siid"], params["piid"]] = params["value"]
+            return httpx.Response(200, json={"code": 0, "data": {"result": answer}})
         assert body["data"]["method"] == "get_properties"
         if self.command:
             return self.command
         wanted = body["data"]["params"]
         self.batches.append(len(wanted))
         result = [
-            {**p, "code": 0, "value": ROBOT[p["siid"], p["piid"]]}
-            if (p["siid"], p["piid"]) in ROBOT else {**p, "code": -1}
+            {**p, "code": 0, "value": self.robot[p["siid"], p["piid"]]}
+            if (p["siid"], p["piid"]) in self.robot else {**p, "code": -1}
             for p in wanted
         ]
         return httpx.Response(200, json={"code": 0, "data": {"result": result}})
@@ -126,7 +142,9 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status.consumables["main_brush"].percent, 83)
         self.assertNotIn("mop_pad", status.consumables)
         self.assertLessEqual(max(self.server.batches), 15)
-        self.assertEqual(sum(self.server.batches), 20)
+        self.assertEqual(sum(self.server.batches), 22)
+        self.assertEqual((status.max_suction, status.cleangenius, status.room_settings),
+                         (True, False, False))
         self.assertEqual(self.server.logins, ["password"])
 
     async def test_expiring_token_is_renewed_and_reported(self):
@@ -230,6 +248,54 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(CommandError) as caught:
             await cloud.start(device)
         self.assertEqual(caught.exception.code, -9999)
+
+    async def test_cleaning_mode(self):
+        """Only the mode changes; the settings packed with it stay. No needless request."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        self.server.robot[4, 23] = (2 << 16) | 3840 | 0b100     # humidity, interval, unknown bit
+        for mode, bits in (("sweeping", 2), ("mopping", 1), ("mopping_after_sweeping", 3),
+                           ("mopping_after_sweeping", 3), ("sweeping_and_mopping", 0)):
+            await cloud.set_cleaning_mode(device, mode)
+            self.assertEqual(self.server.robot[4, 23], (2 << 16) | 3840 | 0b100 | bits)
+            self.assertEqual((await cloud.get_status(device)).cleaning_mode, mode)
+        self.assertEqual(len(self.server.changes), 4)
+
+    async def test_suction(self):
+        """The maximum suction is switched off first, but only if it is on."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        await cloud.set_suction(device, "turbo")
+        self.server.robot[4, 50] = "broken"
+        await cloud.set_suction(device, "quiet")
+        self.assertEqual(self.server.changes, [
+            (4, 50, '{"k":"SuctionMax","v":0}'), (4, 4, 3), (4, 4, 0)])
+
+    async def test_impossible_settings(self):
+        """Unknown names, models and missing values send nothing."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        for method in (cloud.set_cleaning_mode, cloud.set_suction):
+            with self.assertRaises(ValueError):
+                await method(device, "fly")
+        with self.assertRaises(NotSupportedError):
+            await cloud.set_cleaning_mode(replace(device, model="dreame.vacuum.new"), "mopping")
+        del self.server.robot[4, 23]
+        with self.assertRaises(NotSupportedError):
+            await cloud.set_cleaning_mode(device, "mopping")
+        self.assertEqual(self.server.changes, [])
+
+    async def test_setting_errors(self):
+        """A setting is not repeated; refused and unclear are told apart."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        for answer, error in ((httpx.ReadTimeout("x"), NotConfirmedError),
+                              ([{"code": -1}], CommandError), ([{}], NotConfirmedError)):
+            self.server.changes.clear()
+            self.server.change_answer = answer
+            with self.assertRaises(error):
+                await cloud.set_cleaning_mode(device, "mopping")
+            self.assertEqual(len(self.server.changes), 1)
 
 
 if __name__ == "__main__":
