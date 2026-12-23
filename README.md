@@ -54,9 +54,10 @@ other models show the raw value.
   `dreame-status`. It did not report a value for the mop pads.
 - Cleaned area and time are reset to 0 some time after a cleaning, so they do
   not describe the last cleaning reliably.
-- Token renewal is only tested against a simulated server.
-- The meaning of the cleaning mode comes from the original code and has not
-  been compared with the app yet.
+- Token renewal without password works with the real server. How long a refresh
+  token stays valid is not known.
+- The cleaning mode "sweeping and mopping" was compared with the app. The other
+  modes follow the original code.
 
 ## Tests
 
