@@ -123,6 +123,12 @@ class CliTest(unittest.TestCase):
                 code, _, err = self.control("clean-station")
                 self.assertEqual(code, 1)
                 self.assertIn("Nothing was sent", err)
+        self.assertEqual(self.control("continue-washing")[0], 1)
+        self.assertEqual(self.server.actions, [])
+        with mock.patch.dict(self.server.robot, {(4, 25): 4}):
+            self.assertEqual(self.control("continue-washing")[0], 0)
+        self.assertEqual(self.server.actions, [(4, 4)])
+        self.server.actions.clear()
         for number in (0, 69, 107):         # none, an error, a warning that stays
             self.server.robot[2, 2] = number
             self.assertEqual(self.control("clear-warning")[0], 1)

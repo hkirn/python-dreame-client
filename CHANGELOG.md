@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 – 2026-12-24
+
+- `continue_washing(device)` and `dreame-control continue-washing`: go on after the station was
+  interrupted, e.g. by an empty water tank
+
 ## 0.7.0 – 2026-12-24
 
 - Mop humidity: `VacuumStatus.mop_humidity` and `wetness`, `set_mop_humidity(device, level)`

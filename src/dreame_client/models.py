@@ -381,6 +381,31 @@ def check_wet(cleaning_mode: Any, settings: Any) -> None:
             f"wet needs a mop washing interval of at most {_WET_MAX_INTERVAL}, it is {interval}")
 
 
+def _firmware_number(device: Device) -> int | None:
+    """Return the number at the end of the firmware version, e.g. 1642.
+
+    Args:
+        device: The robot.
+
+    Returns:
+        None if it is unknown.
+    """
+    number = (device.firmware or "").rpartition("_")[2]
+    return int(number) if number.isdecimal() else None
+
+
+def has_station_tasks(device: Device) -> bool:
+    """Tell whether the station understands different tasks; unknown = yes.
+
+    Older ones only know "wash the mops".
+
+    Args:
+        device: The robot.
+    """
+    number = _firmware_number(device)
+    return number is None or number >= _STATION_TASK_FIRMWARE
+
+
 def can_clean_station(device: Device) -> bool:
     """Tell whether DreameCloud.start_station_cleaning() works with a robot.
 
@@ -390,9 +415,8 @@ def can_clean_station(device: Device) -> bool:
     Returns:
         False also if its firmware is too old or unknown.
     """
-    number = (device.firmware or "").rpartition("_")[2]
     return (_code(device.model) in codes.MODEL_FEATURES["STATION_CLEANING"]
-            and number.isdecimal() and int(number) >= _STATION_TASK_FIRMWARE)
+            and _firmware_number(device) is not None and has_station_tasks(device))
 
 
 def warning_value(model: str, error_code: int | None) -> int | None:

@@ -204,6 +204,21 @@ class UpstreamTest(unittest.TestCase):
                 self.assertEqual(
                     sent, [] if value is None else [[{"piid": 10, "value": f"[{value}]"}]], error)
 
+    def test_continue_washing(self):
+        """Parameter for continuing an interrupted washing."""
+        obj = self.device({"start_washing", "start_self_wash_base"},
+                          DreameVacuumProperty=mock.Mock(), DreameVacuumAction=mock.Mock(),
+                          DreameVacuumSelfWashBaseStatus=mock.Mock(),
+                          DreameVacuumTaskStatus=mock.Mock(), PIID=lambda *_: 10)
+        obj.status = mock.Mock(returning_to_wash_paused=False, washing_available=False,
+                               washing_paused=True)
+        obj.info, obj.property_mapping = mock.Mock(version=1038), {}
+        obj.get_properties, obj._update_property = mock.Mock(), mock.Mock()
+        obj.call_action = mock.Mock(return_value={"code": 0})
+        obj.start_washing()
+        self.assertEqual(obj.call_action.call_args.args[1],
+                         protocol.action_params("1", 4, 4, {10: "1,1"})["in"])
+
     def test_station_cleaning(self):
         """Parameter of the station cleaning."""
         obj = self.device({"start_station_cleaning", "start_self_wash_base"},

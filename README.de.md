@@ -90,6 +90,7 @@ Sendet **einen** Befehl und zeigt drei Sekunden später den Zustand.
 | `dock` | beendet die Reinigung, der Roboter fährt zur Station |
 | `locate` | gibt einen Ton aus, der Roboter fährt nicht |
 | `clean-station` | startet das Programm zum Reinigen der Waschplatte; nur an der Station, **der Roboter fährt eventuell heraus** |
+| `continue-washing` | setzt die Moppwäsche nach einer Unterbrechung fort, z. B. bei leerem Wassertank |
 | `clear-warning` | bestätigt den gemeldeten Hinweis, z. B. die Erinnerung an die Waschplatte |
 
 Genauso lassen sich drei Einstellungen ändern. Der Roboter fährt dabei nicht:
@@ -159,6 +160,7 @@ asyncio.run(main())
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
 | `start_station_cleaning(device)` | siehe `can_clean_station(device)`; der Roboter muss an der Station stehen |
+| `continue_washing(device)` | setzt fort, wenn `status.station` `paused` ist; `start` passt dann nicht |
 | `clear_warning(device, error_code)` | bestätigt einen Hinweis, wenn `status.clearable` gilt |
 | `set_mop_humidity(device, level)` | Einstellung; Namen in `mop_humidity_levels(device.model)` |
 | `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | Einstellungen; Namen in `cleaning_modes(device.model)` und `SUCTION_LEVELS` |
@@ -258,7 +260,8 @@ Alle Fehler sind Unterklassen von `DreameError`.
 - `humidity slightly_dry` und `clean-station` wurden am echten Roboter ausprobiert. Zur
   Stationsreinigung verlässt er die Station, auch während er die Mopps trocknet, und meldet
   nach Sekunden `station_cleaning`, später `idle` und `not_charging`; dann holt
-  `return_to_dock` ihn zurück. `clear-warning` folgt dem Originalcode und wurde noch nicht
+  `return_to_dock` ihn zurück. `continue-washing` wurde nach einem leeren Wassertank
+  ausprobiert: Die Reinigung lief weiter. `clear-warning` folgt dem Originalcode und wurde noch nicht
   ausprobiert.
 - Der getestete Roboter meldet keinen Wert für die Wischpads.
 - Wie lange eine gespeicherte Anmeldung ohne Nutzung gültig bleibt, ist unbekannt.

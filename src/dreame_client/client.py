@@ -32,6 +32,7 @@ from .models import (
     Session,
     VacuumStatus,
     can_clean_station,
+    has_station_tasks,
     check_wet,
     cleaning_mode_value,
     consumable_keys,
@@ -489,6 +490,23 @@ class DreameCloud:
         if not can_clean_station(device):
             raise NotSupportedError(f"{device.model} with this firmware has no station cleaning")
         await self._command(device, "START_WASHING", "5,1")
+
+    async def continue_washing(self, device: Device) -> None:
+        """Continue washing the mops after an interruption, e.g. an empty water tank.
+
+        Only for a status with ``station`` "paused"; the caller has to check that.
+        :meth:`start` is for a paused cleaning.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            DreameError: As for :meth:`start`.
+        """
+        if has_station_tasks(device):
+            await self._command(device, "START_WASHING", "1,1")
+        else:
+            await self._command(device, "START")
 
     async def clear_warning(self, device: Device, error_code: int) -> None:
         """Confirm a warning, so that the robot does not report it any more.

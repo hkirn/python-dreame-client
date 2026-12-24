@@ -27,7 +27,7 @@ from .models import (
     mop_humidity_levels,
 )
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"
 
 __all__ = [
     "CLEANING_MODES", "MOP_HUMIDITY_LEVELS", "SUCTION_LEVELS", "AuthError", "CommandError", "Consumable", "Device",

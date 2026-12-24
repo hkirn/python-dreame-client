@@ -332,6 +332,17 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
             await cloud.set_mop_humidity(replace(device, model="dreame.vacuum.new"), "moist")
         self.assertEqual(self.server.changes, [])
 
+    async def test_continue_washing(self):
+        """Old firmware continues with START, all others with a station task."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        await cloud.continue_washing(device)
+        await cloud.continue_washing(replace(device, firmware=None))
+        await cloud.continue_washing(replace(device, firmware="4.3.9_1037"))
+        self.assertEqual(self.server.actions, [(4, 4), (4, 4), (2, 1)])
+        self.assertEqual(self.server.parameters,
+                         [[{"piid": 10, "value": "1,1"}], [{"piid": 10, "value": "1,1"}], []])
+
     async def test_station_and_warning(self):
         """Commands with a parameter are sent once; unfit ones are not sent."""
         cloud = self.cloud()

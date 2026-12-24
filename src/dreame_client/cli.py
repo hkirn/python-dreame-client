@@ -129,6 +129,7 @@ COMMANDS = {
     "dock": ("return_to_dock", "end the cleaning and return to the station"),
     "locate": ("locate", "play a sound, the robot does not move"),
     "clean-station": ("start_station_cleaning", "start the cleaning of the washboard"),
+    "continue-washing": ("continue_washing", "continue washing the mops after an interruption"),
     "clear-warning": ("clear_warning", "confirm the warning that the robot reports"),
 }
 #: setting -> (method of DreameCloud, allowed values, field of VacuumStatus, help)
@@ -198,6 +199,10 @@ async def _send(cloud: DreameCloud, device: Device, command: str) -> str | None:
                 or status.charging not in ("charging", "charging_completed")):
             return (f"the robot has to be at its station, which must not be busy "
                     f"(state {status.state}, station {status.station}, {status.charging})")
+    elif command == "continue-washing":
+        status = await cloud.get_status(device, consumables=False)
+        if status.station != "paused":
+            return f"washing the mops is not interrupted (station {status.station})"
     elif command == "clear-warning":
         status = await cloud.get_status(device, consumables=False)
         if not status.clearable:

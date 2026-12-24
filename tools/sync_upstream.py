@@ -82,12 +82,14 @@ WATCHED = {
                                "set_suction_level", "_update_suction_level",
                                "set_auto_switch_property", "_auto_switch_settings_changed",
                                "clear_warning", "start_station_cleaning", "start_self_wash_base",
+                               "start_washing",
                                "set_wetness_level", "_update_water_level",
                                "_wetness_level_changed"],
         "DreameVacuumDeviceStatus": ["state", "error", "charging_status", "suction_level",
                                      "self_wash_base_status", "max_suction_power",
                                      "cleangenius_cleaning", "customized_cleaning",
                                      "has_warning", "station_cleaning", "docked",
+                                     "washing_paused",
                                      "wetness_level", "self_clean_frequency"]},
 }
 

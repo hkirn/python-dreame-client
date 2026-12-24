@@ -90,6 +90,7 @@ Sends **one** command and shows the state three seconds later.
 | `dock` | end the cleaning, the robot returns to its station |
 | `locate` | play a sound, the robot does not move |
 | `clean-station` | start the program for cleaning the washboard; only at the station, **the robot may drive out** |
+| `continue-washing` | continue washing the mops after an interruption, e.g. an empty water tank |
 | `clear-warning` | confirm the reported warning, e.g. the reminder to clean the washboard |
 
 Three settings can be changed the same way. The robot does not move:
@@ -158,6 +159,7 @@ asyncio.run(main())
 | `get_properties(device, keys)` | raw values for `(siid, piid)` pairs |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | commands |
 | `start_station_cleaning(device)` | see `can_clean_station(device)`; the robot has to be at its station |
+| `continue_washing(device)` | continue if `status.station` is `paused`; `start` does not fit then |
 | `clear_warning(device, error_code)` | confirm a warning if `status.clearable` |
 | `set_mop_humidity(device, level)` | setting; names in `mop_humidity_levels(device.model)` |
 | `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | settings; names in `cleaning_modes(device.model)` and `SUCTION_LEVELS` |
@@ -255,6 +257,7 @@ Every error is a subclass of `DreameError`.
 - `humidity slightly_dry` and `clean-station` were tried with the real robot. For the station
   cleaning it leaves the station, also while it dries the mops. It reports `station_cleaning`
   within seconds and later `idle` and `not_charging`; then `return_to_dock` sends it back.
+  `continue-washing` was tried after an empty water tank: the cleaning went on.
   `clear-warning` follows the original code and was not tried yet.
 - The tested robot reports no value for the mop pads.
 - It is not known how long a saved login stays valid without being used.
