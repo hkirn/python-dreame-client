@@ -3,7 +3,14 @@
 import json
 import unittest
 
-from dreame_client.models import Session, parse_status
+from dreame_client import NotSupportedError, codes
+from dreame_client.models import (
+    CLEANING_MODES,
+    Session,
+    cleaning_mode_value,
+    cleaning_modes,
+    parse_status,
+)
 from dreame_client.protocol import sign
 
 GEN2 = "dreame.vacuum.r2469x"
@@ -32,6 +39,27 @@ class ParseTest(unittest.TestCase):
         self.assertEqual((status.state, status.cleaning_mode), ("unknown_999", None))
         self.assertEqual(status.raw["4.23"], 3840)
         self.assertIsNone(status.battery)
+
+    def test_modes_of_models(self):
+        """The modes depend on the model; unknown ones offer nothing."""
+        self.assertEqual(cleaning_modes(GEN2), CLEANING_MODES)
+        self.assertEqual(cleaning_modes("dreame.vacuum.r2215"), CLEANING_MODES[:3])  # firmware
+        for model in ("dreame.vacuum.new", "dreame.vacuum.p2008", "mova.vacuum.r2469x", ""):
+            self.assertEqual(cleaning_modes(model), ())
+        with self.assertRaises(NotSupportedError):
+            cleaning_mode_value("dreame.vacuum.r2215", 0, "mopping_after_sweeping")
+
+    def test_model_tables(self):
+        """All models are included and the tables have the expected form."""
+        features = codes.MODEL_FEATURES
+        self.assertGreater(len(features["MOP_PAD_LIFTING"]), 600)
+        self.assertLessEqual(features["MOPPING_AFTER_SWEEPING"], features["MOP_PAD_LIFTING"])
+        self.assertIn("r2469x", features["LEGACY_WARNINGS"])
+        for model, numbers in codes.IGNORED_WARNINGS.items():
+            values = {(2, 2): numbers[0], (4, 18): f"{numbers[0]},12"}
+            self.assertEqual(parse_status(f"dreame.vacuum.{model}", values).error, "brush")
+            values[4, 18] = ""
+            self.assertIsNone(parse_status(f"dreame.vacuum.{model}", values).error)
 
     def test_errors(self):
         """Faults have priority; warnings of the Gen 2 have shifted numbers."""

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 – 2026-12-24
+
+- Cleaning modes, renumbered and meaningless warnings for all models of the original
+  project; not tested with other models than the L10s Ultra Gen 2
+- `cleaning_modes(model)`
+
 ## 0.3.0 – 2026-12-24
 
 - `set_cleaning_mode()` and `set_suction()`, `dreame-control mode` and `suction`

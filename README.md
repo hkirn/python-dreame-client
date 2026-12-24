@@ -19,8 +19,7 @@ are registered in the **Dreamehome** app: read the status and send basic command
 | Device | Status |
 |---|---|
 | L10s Ultra Gen 2 (`dreame.vacuum.r2469x`, firmware 4.3.9_1642, region `eu`) | tested |
-| L10s Ultra Gen 2 (`dreame.vacuum.r2469a`) | same model data, not tested |
-| other vacuums in the Dreamehome app | may work, not tested; the cleaning mode is only shown as a raw value and cannot be set |
+| other vacuums in the Dreamehome app | not tested; 771 model codes are known from the original project, 633 of them with a cleaning mode that can be set. For the others the mode is only shown as a raw value |
 | devices in the Xiaomi Home, MOVA or Trouver app | not supported |
 
 The robot is always reached through the Dreame cloud; there is no local access.
@@ -154,7 +153,7 @@ asyncio.run(main())
 | `get_status(device)` | `VacuumStatus`, see below |
 | `get_properties(device, keys)` | raw values for `(siid, piid)` pairs |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | commands |
-| `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | settings; names in `CLEANING_MODES` and `SUCTION_LEVELS` |
+| `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | settings; names in `cleaning_modes(device.model)` and `SUCTION_LEVELS` |
 | `close()` | close the connections; not needed with `async with` |
 
 ### VacuumStatus
@@ -234,6 +233,9 @@ Every error is a subclass of `DreameError`.
 - The modes `sweeping` and `sweeping_and_mopping` and the suction levels `quiet` and
   `standard` were set on the real robot and compared with the app. The other values
   follow the original code.
+- Data of other models come from the original project and were never checked with a real
+  robot. Where a feature depends on the firmware or on other values of the robot, the
+  library leaves it out. Without a mop attached, the shown mode may be wrong.
 - The tested robot reports no value for the mop pads.
 - It is not known how long a saved login stays valid without being used.
 - Not implemented: cleaning single rooms, mop humidity and other settings, live updates, map,

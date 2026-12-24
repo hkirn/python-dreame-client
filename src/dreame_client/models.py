@@ -201,6 +201,34 @@ def _name(names: dict[int, str], value: Any) -> str | None:
     return names.get(value, f"unknown_{value}")
 
 
+def _code(model: str) -> str:
+    """Return the part of a model id that the tables in ``codes.py`` use.
+
+    Args:
+        model: Model id, e.g. "dreame.vacuum.r2469x".
+
+    Returns:
+        E.g. "r2469x"; "" for other manufacturers, whose robots were never checked.
+    """
+    return model[len("dreame.vacuum."):] if model.startswith("dreame.vacuum.") else ""
+
+
+def cleaning_modes(model: str) -> tuple[str, ...]:
+    """List the modes that DreameCloud.set_cleaning_mode() accepts for a model.
+
+    Args:
+        model: Model id of the robot.
+
+    Returns:
+        Names from CLEANING_MODES; empty if the model stores the mode in a way the
+        library does not know.
+    """
+    if _code(model) not in codes.MODEL_FEATURES["MOP_PAD_LIFTING"]:
+        return ()
+    after = _code(model) in codes.MODEL_FEATURES["MOPPING_AFTER_SWEEPING"]
+    return tuple(m for m in CLEANING_MODES if after or m != "mopping_after_sweeping")
+
+
 def cleaning_mode_value(model: str, current: Any, mode: str) -> int:
     """Put a cleaning mode into the packed value of the robot.
 
@@ -215,12 +243,13 @@ def cleaning_mode_value(model: str, current: Any, mode: str) -> int:
 
     Raises:
         ValueError: Unknown name.
-        NotSupportedError: The format of the model is not known or there is no value.
+        NotSupportedError: The model does not have this mode or its format is not known,
+            or there is no value.
     """
     if mode not in CLEANING_MODES:
         raise ValueError(f"unknown cleaning mode {mode!r}")
-    if "MOP_PAD_LIFTING" not in codes.MODEL_FLAGS.get(model, set()):
-        raise NotSupportedError(f"the cleaning mode of {model} cannot be changed")
+    if mode not in cleaning_modes(model):
+        raise NotSupportedError(f"{model} cannot be set to {mode}")
     if type(current) is not int:
         raise NotSupportedError("the robot did not report its cleaning mode")
     return current & ~3 | next(n for n, name in _LIFTING_MODES.items() if name == mode)
@@ -243,26 +272,30 @@ def switches(value: Any) -> dict[str, Any]:
         return {}
 
 
-def _error_code(values: dict[tuple[int, int], Any], flags: set[str], charging: bool) -> int | None:
+def _error_code(values: dict[tuple[int, int], Any], model: str, charging: bool) -> int | None:
     """Determine the current error.
 
     Args:
         values: Raw values of the robot.
-        flags: Special features of the model (codes.MODEL_FLAGS).
+        model: Model id of the robot.
         charging: Whether the robot is on the charger.
 
     Returns:
         Error number, 0 = none, None = not reported.
     """
+    ignored = codes.IGNORED_WARNINGS.get(_code(model), [])
     code = values.get(PROPERTIES["error"])
-    first = str(values.get(PROPERTIES["faults"]) or "").split(",")[0].strip()
-    if first.isdigit() and first != "0":
-        code = int(first)
-    if "LEGACY_WARNINGS" in flags:
+    numbers = [n.strip() for n in str(values.get(PROPERTIES["faults"]) or "").split(",")]
+    faults = [int(n) for n in numbers if n.isdigit() and int(n) not in (0, *ignored)]
+    if faults:
+        code = faults[0]
+    if code in ignored:
+        return 0
+    if _code(model) in codes.MODEL_FEATURES["LEGACY_WARNINGS"]:
         code = {84: 85, 85: 86}.get(code, code)     # numbered differently
     if code == 68 and values.get(PROPERTIES["station"]) is not None:
         code = 0                       # "remove mop" has no meaning with a washing station
-    if code == 122 or (code == 20 and charging):  # placeholder / battery low while charging
+    if code in (84, 122) or (code == 20 and charging):  # placeholders / low while charging
         code = 0
     return code
 
@@ -277,7 +310,6 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
     Returns:
         The status.
     """
-    flags = codes.MODEL_FLAGS.get(model, set())
     raw = {name: values.get(key) for name, key in PROPERTIES.items()}
 
     charging = _name(codes.CHARGING, raw["charging"])
@@ -286,7 +318,7 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         charging = "charging_completed"
 
     mode = None
-    if "MOP_PAD_LIFTING" in flags and isinstance(raw["cleaning_mode"], int):
+    if cleaning_modes(model) and isinstance(raw["cleaning_mode"], int):
         # packed: bits 0-1 mode, bits 8-15 mop washing interval, bits 16+ mop humidity
         mode = _LIFTING_MODES[raw["cleaning_mode"] & 3]
 
@@ -294,7 +326,7 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
     genius, maximum = switch["CLEANGENIUS"], switch["MAX_SUCTION_POWER"]
     rooms = raw["room_settings"]
 
-    error_code = _error_code(values, flags, charging in ("charging", "charging_completed"))
+    error_code = _error_code(values, model, charging in ("charging", "charging_completed"))
     return VacuumStatus(
         state=_name(codes.STATES, raw["state"]),
         error_code=error_code,

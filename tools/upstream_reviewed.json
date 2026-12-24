@@ -14,6 +14,7 @@
   "dreame/protocol.py:DreameVacuumProtocol.action": "1cd95c5026299e66",
   "dreame/protocol.py:DreameVacuumProtocol.set_property": "753aa95f787519ff",
   "dreame/protocol.py:DreameVacuumProtocol._set_properties": "08d6de81e4825999",
+  "dreame/types.py:DreameVacuumDeviceCapability.load": "7445173f19ddcb4d",
   "dreame/device.py:DreameVacuumDevice.split_group_value": "34f7b94e971ac939",
   "dreame/device.py:DreameVacuumDevice._cleaning_mode_changed": "425ba886cbc242c7",
   "dreame/device.py:DreameVacuumDevice._faults_changed": "f67136f42e6d5689",

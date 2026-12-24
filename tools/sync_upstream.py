@@ -20,6 +20,7 @@ import hashlib
 import json
 import pathlib
 import sys
+import textwrap
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -47,16 +48,20 @@ PROPERTIES = [
 SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER"]
 #: actions used by the library
 ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE"]
-#: models whose special features the library evaluates
-MODELS = ["r2469a", "r2469x"]
-#: capabilities of the original the library knows
-FLAGS = {"MOP_PAD_LIFTING", "LEGACY_WARNINGS"}
+#: feature in codes.py -> capabilities of the original that imply it (as in the original
+#: function DreameVacuumDeviceCapability.load, except for what depends on properties)
+FEATURES = {
+    "MOP_PAD_LIFTING": {"MOP_PAD_LIFTING", "MOP_PAD_LIFTING_PLUS", "MOP_PAD_UNMOUNTING"},
+    "MOPPING_AFTER_SWEEPING": {"MOPPING_AFTER_SWEEPING"},
+    "LEGACY_WARNINGS": {"LEGACY_WARNINGS"},
+}
 #: file -> class -> functions re-implemented by hand
 WATCHED = {
     "dreame/protocol.py": {"DreameVacuumDreameHomeCloudProtocol": [
         "login", "request", "send", "get_devices", "get_api_url", "_api_call", "_auth_failure",
         "_base_headers", "_auth_headers", "_spliced", "_signed", "_s"],
         "DreameVacuumProtocol": ["action", "set_property", "_set_properties"]},
+    "dreame/types.py": {"DreameVacuumDeviceCapability": ["load"]},
     "dreame/device.py": {
         "DreameVacuumDevice": ["split_group_value", "_cleaning_mode_changed", "_faults_changed",
                                "_request_properties", "start", "pause", "stop",
@@ -179,22 +184,29 @@ def mapped_ids(tree: ast.Module, enum: str, second: str, wanted: list[str]) -> d
     return {name: found[name] for name in wanted}
 
 
-def model_flags(types: ast.Module) -> dict[str, list[str]]:
-    """Read the special features of MODELS.
+def model_data(types: ast.Module) -> tuple[dict[str, list[str]], dict[str, list[int]]]:
+    """Read the special features of all models.
 
     Args:
         types: Syntax tree of types.py.
 
     Returns:
-        Model id -> sorted names from FLAGS.
+        Feature -> sorted model codes, model code -> numbers of ignored warnings.
+        A feature that needs a certain firmware is left out.
     """
     names = {v: k for k, v in enum_values(find_class(types, "DeviceCapability")).items()}
     devices, capabilities, _, index = unpack(constant(parse("dreame/const.py"), "DEVICE_INFO"))
-    return {
-        f"dreame.vacuum.{model}": sorted(
-            FLAGS & {names.get(c[0]) for c in capabilities[devices[index[model]][2]]})
-        for model in MODELS
-    }
+    features = {feature: [] for feature in FEATURES}
+    ignored = {}
+    for model in sorted(index):
+        found = {names.get(c[0]): c[1] for c in capabilities[devices[index[model]][2]] or []}
+        for feature, implied_by in FEATURES.items():
+            if any(found.get(name) == 1 for name in implied_by):
+                features[feature].append(model)
+        numbers = [int(n) for n in str(found.get("IGNORED_WARNINGS", "")).split(",") if n.isdigit()]
+        if numbers:
+            ignored[model] = numbers
+    return features, ignored
 
 
 def generate() -> str:
@@ -227,9 +239,16 @@ def generate() -> str:
     lines += ["}", "", "#: action -> (siid, aiid)", "ACTION_IDS = {"]
     lines += [f'    "{name}": {ids},' for name, ids
               in mapped_ids(types, "DreameVacuumAction", "aiid", ACTIONS).items()]
-    lines += ["}", "", "#: model -> special features", "MODEL_FLAGS = {"]
-    for model, flags in model_flags(types).items():
-        lines.append(f'    "{model}": {{{", ".join(json.dumps(f) for f in flags)}}},')
+    features, ignored = model_data(types)
+    lines += ["}", "", "#: feature -> models that have it, without the prefix \"dreame.vacuum.\"",
+              "MODEL_FEATURES = {"]
+    for feature, models in features.items():
+        lines += [f'    "{feature}": frozenset("""',
+                  *textwrap.wrap(" ".join(models), 92, initial_indent=" " * 8,
+                                 subsequent_indent=" " * 8),
+                  '    """.split()),']
+    lines += ["}", "", "#: model -> warnings without meaning", "IGNORED_WARNINGS = {"]
+    lines += [f'    "{model}": {numbers},' for model, numbers in ignored.items()]
     return "\n".join([*lines, "}", ""])
 
 

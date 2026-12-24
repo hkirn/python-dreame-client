@@ -438,11 +438,12 @@ class DreameCloud:
 
         Args:
             device: Robot from :meth:`list_vacuums`.
-            mode: Name from CLEANING_MODES.
+            mode: Name from ``cleaning_modes(device.model)``.
 
         Raises:
             ValueError: Unknown name.
-            NotSupportedError: The model stores the mode in an unknown way.
+            NotSupportedError: The model does not have this mode or stores it in an
+                unknown way.
             DreameError: As for :meth:`start`.
         """
         cleaning_mode_value(device.model, 0, mode)      # wrong names fail before reading

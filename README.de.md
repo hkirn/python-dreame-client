@@ -19,8 +19,7 @@ die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle 
 | Gerät | Stand |
 |---|---|
 | L10s Ultra Gen 2 (`dreame.vacuum.r2469x`, Firmware 4.3.9_1642, Region `eu`) | getestet |
-| L10s Ultra Gen 2 (`dreame.vacuum.r2469a`) | gleiche Modelldaten, nicht getestet |
-| andere Saugroboter in der Dreamehome-App | funktionieren vielleicht, nicht getestet; der Reinigungsmodus erscheint nur als Rohwert und lässt sich nicht einstellen |
+| andere Saugroboter in der Dreamehome-App | nicht getestet; aus dem Originalprojekt sind 771 Modellcodes bekannt, bei 633 davon lässt sich der Reinigungsmodus einstellen. Bei den übrigen erscheint er nur als Rohwert |
 | Geräte in der App von Xiaomi Home, MOVA oder Trouver | nicht unterstützt |
 
 Der Roboter wird immer über die Dreame-Cloud angesprochen, einen lokalen Zugriff
@@ -155,7 +154,7 @@ asyncio.run(main())
 | `get_status(device)` | `VacuumStatus`, siehe unten |
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
-| `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | Einstellungen; Namen in `CLEANING_MODES` und `SUCTION_LEVELS` |
+| `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | Einstellungen; Namen in `cleaning_modes(device.model)` und `SUCTION_LEVELS` |
 | `close()` | Verbindungen schließen; mit `async with` nicht nötig |
 
 ### VacuumStatus
@@ -235,6 +234,10 @@ Alle Fehler sind Unterklassen von `DreameError`.
 - Die Modi `sweeping` und `sweeping_and_mopping` und die Saugstufen `quiet` und `standard`
   wurden am echten Roboter eingestellt und mit der App verglichen. Die übrigen Werte
   folgen dem Originalcode.
+- Die Daten anderer Modelle stammen aus dem Originalprojekt und wurden nie an einem echten
+  Roboter geprüft. Hängt eine Funktion von der Firmware oder von anderen Werten des
+  Roboters ab, lässt die Bibliothek sie weg. Ohne angebrachten Mopp kann der angezeigte
+  Modus falsch sein.
 - Der getestete Roboter meldet keinen Wert für die Wischpads.
 - Wie lange eine gespeicherte Anmeldung ohne Nutzung gültig bleibt, ist unbekannt.
 - Noch nicht enthalten: einzelne Räume reinigen, Wischfeuchte und andere Einstellungen,
