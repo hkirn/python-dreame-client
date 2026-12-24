@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 – 2026-12-24
+
+- Mop humidity: `VacuumStatus.mop_humidity` and `wetness`, `set_mop_humidity(device, level)`
+- `VacuumStatus.warning` tells warnings from errors; `clear_warning(device, error_code)`
+- `start_station_cleaning(device)` for cleaning the washboard
+- `dreame-control`: `humidity`, `clear-warning`, `clean-station`
+
 ## 0.6.1 – 2026-12-24
 
 - No dependency on `pycryptodome` any more: the one header that needs AES is encrypted with a

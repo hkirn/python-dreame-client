@@ -6,6 +6,8 @@ need NumPy, Pillow and others. Skipped if the submodule is not checked out.
 
 import ast
 import base64
+import copy
+import enum
 import hashlib
 import json
 import pathlib
@@ -18,9 +20,16 @@ from unittest import mock
 from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
-from dreame_client import protocol
+from dreame_client import codes, protocol
 from dreame_client._aes import encrypt_ecb
-from dreame_client.models import Session, cleaning_mode_value
+from dreame_client.models import (
+    MOP_HUMIDITY_LEVELS,
+    Session,
+    cleaning_mode_value,
+    parse_status,
+    warning_value,
+    wetness_value,
+)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import sync_upstream  # noqa: E402
@@ -135,6 +144,82 @@ class UpstreamTest(unittest.TestCase):
         obj.action(7, 1)
         obj.send.assert_called_once_with(
             "action", parameters=protocol.action_params("1", 7, 1), retry_count=mock.ANY)
+
+    def device(self, names, **scope):
+        """Build an object with some functions of the original device class.
+
+        Args:
+            names: Functions to take over.
+            scope: Names the functions use.
+        """
+        source = sync_upstream.find_class(sync_upstream.parse("dreame/device.py"),
+                                          "DreameVacuumDevice")
+        module = ast.parse("from __future__ import annotations\nclass DreameVacuumDevice: pass")
+        module.body[1].body = [n for n in source.body if getattr(n, "name", "") in names]
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        return scope["DreameVacuumDevice"]()
+
+    def numbers(self, name):
+        """Read an enum of the original."""
+        return enum.IntEnum(name, sync_upstream.enum_values(sync_upstream.find_class(
+            sync_upstream.parse("dreame/types.py"), name)))
+
+    def test_mop_humidity(self):
+        """Values for the three levels and the names of all values."""
+        obj = self.device({"_update_water_level", "set_wetness_level", "_wetness_level_changed"},
+                          DreameVacuumProperty=mock.Mock(),
+                          DreameVacuumSelfCleanFrequency=mock.Mock())
+        obj.capability = mock.Mock(custom_mopping_route=False, mop_clean_frequency=False,
+                                   onboard_wetness_level=False)
+        obj.status = mock.Mock(started=False, self_clean_value=15)
+        obj.set_property = lambda prop, value: value
+        obj._calculate_self_clean_area_limits = lambda: None
+        model = "dreame.vacuum.r2469x"
+        for number, name in enumerate(MOP_HUMIDITY_LEVELS, 1):
+            self.assertEqual(wetness_value(model, name), obj._update_water_level(number))
+        for value in range(1, 33):
+            obj.status.wetness_level = value
+            obj._wetness_level_changed()
+            self.assertEqual(MOP_HUMIDITY_LEVELS.index(
+                parse_status(model, {(28, 1): value}).mop_humidity) + 1,
+                obj.status.mop_pad_humidity)
+
+    def test_clear_warning(self):
+        """The same warnings can be confirmed, with the same parameter."""
+        errors = self.numbers("DreameVacuumErrorCode")
+        obj = self.device({"clear_warning"}, DreameVacuumErrorCode=errors, copy=copy,
+                          DreameVacuumProperty=mock.Mock(), DreameVacuumAction=mock.Mock(),
+                          PIID=lambda *_: 10)
+        obj.property_mapping, obj.get_property = {}, mock.Mock()
+        obj._update_property, obj.clear_low_water_warning = mock.Mock(), mock.Mock()
+        for model, legacy in (("dreame.vacuum.r2469x", True), ("dreame.vacuum.r2215", False)):
+            obj.capability = mock.Mock(legacy_warnings=legacy)
+            for error in errors:
+                obj.status = mock.Mock(draining_complete=False, error=error, faults=[],
+                                       has_warning=error.value in codes.WARNINGS)
+                obj.call_action = mock.Mock(return_value={"code": 0})
+                obj.clear_warning()
+                value = warning_value(model, error.value)
+                sent = [c.args[1] for c in obj.call_action.call_args_list]
+                self.assertEqual(
+                    sent, [] if value is None else [[{"piid": 10, "value": f"[{value}]"}]], error)
+
+    def test_station_cleaning(self):
+        """Parameter of the station cleaning."""
+        obj = self.device({"start_station_cleaning", "start_self_wash_base"},
+                          DreameVacuumProperty=mock.Mock(), DreameVacuumAction=mock.Mock(),
+                          DreameVacuumTaskStatus=mock.Mock(), PIID=lambda *_: 10)
+        obj.capability = mock.Mock(station_cleaning=True, washboard_cleaning_status=False)
+        obj.status = mock.Mock(draining=False, self_repairing=False, station_cleaning=False)
+        obj.info, obj.property_mapping = mock.Mock(version=1038), {}
+        obj.schedule_update, obj._update_property = mock.Mock(), mock.Mock()
+        obj.call_action = mock.Mock(return_value={"code": 0})
+        obj.start_station_cleaning()
+        self.assertEqual(obj.call_action.call_args.args[1],
+                         protocol.action_params("1", 4, 4, {10: "5,1"})["in"])
+        obj.info.version = 1037
+        obj.start_station_cleaning()
+        self.assertIsNone(obj.call_action.call_args.args[1])
 
     def test_cleaning_mode(self):
         """The packed cleaning mode for all modes and mop humidities."""

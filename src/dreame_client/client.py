@@ -19,6 +19,7 @@ from .errors import (
     DeviceUnavailableError,
     NoConnectionError,
     NotConfirmedError,
+    NotSupportedError,
     RateLimitedError,
     RequestError,
     ServerError,
@@ -30,12 +31,16 @@ from .models import (
     RequestInfo,
     Session,
     VacuumStatus,
+    can_clean_station,
+    check_wet,
     cleaning_mode_value,
     consumable_keys,
     parse_consumables,
     parse_status,
     status_keys,
     switches,
+    warning_value,
+    wetness_value,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -468,12 +473,46 @@ class DreameCloud:
         """
         await self._command(device, "LOCATE")
 
-    async def _command(self, device: Device, action: str) -> None:
+    async def start_station_cleaning(self, device: Device) -> None:
+        """Start the program for cleaning the washboard of the station.
+
+        The robot has to be at its station, which must not wash or drain at the moment;
+        the caller has to check that. The robot may drive out of the station.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            NotSupportedError: See ``can_clean_station(device)``; nothing was sent.
+            DreameError: As for :meth:`start`.
+        """
+        if not can_clean_station(device):
+            raise NotSupportedError(f"{device.model} with this firmware has no station cleaning")
+        await self._command(device, "START_WASHING", "5,1")
+
+    async def clear_warning(self, device: Device, error_code: int) -> None:
+        """Confirm a warning, so that the robot does not report it any more.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            error_code: VacuumStatus.error_code of a status with ``clearable``.
+
+        Raises:
+            NotSupportedError: It cannot be confirmed; nothing was sent.
+            DreameError: As for :meth:`start`.
+        """
+        value = warning_value(device.model, error_code)
+        if value is None:
+            raise NotSupportedError(f"number {error_code} cannot be confirmed")
+        await self._command(device, "CLEAR_WARNING", f"[{value}]")
+
+    async def _command(self, device: Device, action: str, value: str | None = None) -> None:
         """Send a command exactly once.
 
         Args:
             device: Robot that receives it.
             action: Name from codes.ACTION_IDS.
+            value: Parameter of the action, sent as CLEANING_PROPERTIES.
 
         Raises:
             CommandError: The robot refused the command.
@@ -481,7 +520,8 @@ class DreameCloud:
             DreameError: Failure before sending, or the cloud reported an error.
         """
         await self.login()      # its failures happen before the command is sent
-        params = protocol.action_params(device.id, *codes.ACTION_IDS[action])
+        values = None if value is None else {codes.PROPERTY_IDS["CLEANING_PROPERTIES"][1]: value}
+        params = protocol.action_params(device.id, *codes.ACTION_IDS[action], values)
         self._check(await self._send_once(device, "action", params))
 
     # ---- settings --------------------------------------------------------
@@ -531,6 +571,29 @@ class DreameCloud:
                                      json.dumps({"k": maximum, "v": 0}, separators=(",", ":")))
         number = next(n for n, name in codes.SUCTION_LEVELS.items() if name == level)
         await self._set_property(device, "SUCTION_LEVEL", number)
+
+    async def set_mop_humidity(self, device: Device, level: str) -> None:
+        """Choose how wet the mops are.
+
+        Has no effect while CleanGenius or room settings are on, see
+        :class:`VacuumStatus`.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            level: Name from ``mop_humidity_levels(device.model)``.
+
+        Raises:
+            ValueError: Unknown name.
+            NotSupportedError: The model stores it in an unknown way, or "wet" does not
+                fit the mop washing interval; nothing was sent.
+            DreameError: As for :meth:`start`.
+        """
+        value = wetness_value(device.model, level)
+        if level == "wet":
+            keys = [codes.PROPERTY_IDS[n] for n in ("CLEANING_MODE", "AUTO_SWITCH_SETTINGS")]
+            found = await self.get_properties(device, keys)
+            check_wet(*(found.get(key) for key in keys))
+        await self._set_property(device, "WETNESS_LEVEL", value)
 
     async def _set_property(self, device: Device, name: str, value: Any) -> None:
         """Change a property of the robot, sent exactly once.
@@ -602,7 +665,8 @@ def _name(params: dict[str, Any] | None) -> str:
         return "list_vacuums"
     method, data = params["data"]["method"], params["data"]["params"]
     if method == "action":
-        return f"{method} {data['siid']}.{data['aiid']}"
+        values = "".join(f"={p['value']}" for p in data["in"])
+        return f"{method} {data['siid']}.{data['aiid']}{values}"
     if method == "set_properties":
         return " ".join([method, *(f"{p['siid']}.{p['piid']}={p['value']}" for p in data)])
     return method

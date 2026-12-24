@@ -89,8 +89,10 @@ Sendet **einen** Befehl und zeigt drei Sekunden später den Zustand.
 | `stop` | beendet die Reinigung, der Roboter bleibt stehen, wo er ist |
 | `dock` | beendet die Reinigung, der Roboter fährt zur Station |
 | `locate` | gibt einen Ton aus, der Roboter fährt nicht |
+| `clean-station` | startet das Programm zum Reinigen der Waschplatte; nur an der Station, **der Roboter fährt eventuell heraus** |
+| `clear-warning` | bestätigt den gemeldeten Hinweis, z. B. die Erinnerung an die Waschplatte |
 
-Genauso lassen sich zwei Einstellungen ändern. Der Roboter fährt dabei nicht:
+Genauso lassen sich drei Einstellungen ändern. Der Roboter fährt dabei nicht:
 
 ```bash
 .venv/bin/dreame-control mode sweeping
@@ -100,10 +102,11 @@ Genauso lassen sich zwei Einstellungen ändern. Der Roboter fährt dabei nicht:
 |---|---|
 | `mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
 | `suction` | `quiet`, `standard`, `strong`, `turbo`; schaltet auch die maximale Saugkraft aus |
+| `humidity` | `slightly_dry`, `moist`, `wet`; `wet` wird abgelehnt, wenn die Mopps zu selten gewaschen werden |
 
 Sie gelten für die nächste Reinigung. Den Modus nicht während einer Reinigung ändern.
 Solange in der Dreamehome-App **CleanGenius** oder **Einstellungen pro Raum** aktiv
-sind, übergeht der Roboter beides; `dreame-control` und `dreame-status` zeigen das an.
+sind, übergeht der Roboter alle drei; `dreame-control` und `dreame-status` zeigen das an.
 Exit-Code 1 bedeutet auch, dass der Roboter eine Einstellung angenommen hat, aber noch
 den alten Wert meldet.
 
@@ -155,6 +158,9 @@ asyncio.run(main())
 | `get_consumables(device)` | nur die Verschleißteile, sie ändern sich langsam |
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
+| `start_station_cleaning(device)` | siehe `can_clean_station(device)`; der Roboter muss an der Station stehen |
+| `clear_warning(device, error_code)` | bestätigt einen Hinweis, wenn `status.clearable` gilt |
+| `set_mop_humidity(device, level)` | Einstellung; Namen in `mop_humidity_levels(device.model)` |
 | `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | Einstellungen; Namen in `cleaning_modes(device.model)` und `SUCTION_LEVELS` |
 | `close()` | Verbindungen schließen; mit `async with` nicht nötig |
 
@@ -167,11 +173,13 @@ Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen 
 |---|---|
 | `state` | z. B. `sweeping`, `paused`, `returning`, `washing`, `charging_completed` |
 | `error_code`, `error` | Nummer (0 = keiner) und Name des Fehlers oder der Warnung |
+| `warning`, `clearable` | es ist nur ein Hinweis; er lässt sich mit `clear_warning` bestätigen |
 | `battery` | % |
 | `charging` | `charging`, `not_charging`, `charging_completed`, `return_to_charge` |
 | `cleaning_mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
 | `suction` | `quiet`, `standard`, `strong`, `turbo` |
 | `max_suction` | der Roboter saugt mit maximaler Kraft statt mit `suction` |
+| `mop_humidity`, `wetness` | `slightly_dry`, `moist`, `wet` und der genaue Wert (1 bis 32) |
 | `cleangenius`, `room_settings` | aktiv = der Roboter übergeht `cleaning_mode` und `suction` |
 | `cleaned_area`, `cleaning_time` | m² und min der laufenden Reinigung; einige Zeit nach dem Ende wieder 0 |
 | `station` | was die Station mit den Mopps macht, z. B. `idle`, `washing`, `drying` |
@@ -247,9 +255,14 @@ Alle Fehler sind Unterklassen von `DreameError`.
   Roboter geprüft. Hängt eine Funktion von der Firmware oder von anderen Werten des
   Roboters ab, lässt die Bibliothek sie weg. Ohne angebrachten Mopp kann der angezeigte
   Modus falsch sein.
+- `humidity slightly_dry` und `clean-station` wurden am echten Roboter ausprobiert. Zur
+  Stationsreinigung verlässt er die Station, auch während er die Mopps trocknet, und meldet
+  nach Sekunden `station_cleaning`, später `idle` und `not_charging`; dann holt
+  `return_to_dock` ihn zurück. `clear-warning` folgt dem Originalcode und wurde noch nicht
+  ausprobiert.
 - Der getestete Roboter meldet keinen Wert für die Wischpads.
 - Wie lange eine gespeicherte Anmeldung ohne Nutzung gültig bleibt, ist unbekannt.
-- Noch nicht enthalten: einzelne Räume reinigen, Wischfeuchte und andere Einstellungen,
+- Noch nicht enthalten: einzelne Räume reinigen, andere Einstellungen,
   Live-Updates, Karte, Reinigungsverlauf.
 
 ## Entwicklung

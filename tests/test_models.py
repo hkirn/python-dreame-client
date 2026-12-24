@@ -10,6 +10,7 @@ from dreame_client.models import (
     cleaning_mode_value,
     cleaning_modes,
     parse_status,
+    warning_value,
 )
 from dreame_client.protocol import sign
 
@@ -48,6 +49,30 @@ class ParseTest(unittest.TestCase):
             self.assertEqual(cleaning_modes(model), ())
         with self.assertRaises(NotSupportedError):
             cleaning_mode_value("dreame.vacuum.r2215", 0, "mopping_after_sweeping")
+
+    def test_warnings(self):
+        """Warnings and errors are told apart; some warnings can be confirmed."""
+        for number, warning, clearable in ((0, False, False), (69, False, False),
+                                           (107, True, False), (114, True, True)):
+            status = parse_status(GEN2, {(2, 1): 8, (4, 25): 2, (2, 2): number})
+            self.assertEqual((status.warning, status.clearable), (warning, clearable), number)
+        # numbered differently by this model: 84 is shown as 85
+        status = parse_status(GEN2, {(2, 2): 84})
+        self.assertEqual((status.error, status.clearable), ("check_mop_install", True))
+        self.assertEqual(warning_value(GEN2, 85), 84)
+        self.assertIsNone(warning_value("dreame.vacuum.r2215", 85))
+
+    def test_mop_humidity(self):
+        """Values between the levels are named too; unknown models show nothing."""
+        def read(value, model=GEN2):
+            """Return name and value of the humidity."""
+            status = parse_status(model, {(28, 1): value})
+            return status.mop_humidity, status.wetness
+        for value, name in ((1, "slightly_dry"), (5, "slightly_dry"), (6, "moist"),
+                            (26, "moist"), (27, "wet"), (32, "wet")):
+            self.assertEqual(read(value), (name, value))
+        for args in ((0,), (None,), (16, "dreame.vacuum.new")):
+            self.assertEqual(read(*args), (None, None))
 
     def test_model_tables(self):
         """All models are included and the tables have the expected form."""

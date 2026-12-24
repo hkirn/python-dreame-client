@@ -89,8 +89,10 @@ Sends **one** command and shows the state three seconds later.
 | `stop` | end the cleaning, the robot stays where it is |
 | `dock` | end the cleaning, the robot returns to its station |
 | `locate` | play a sound, the robot does not move |
+| `clean-station` | start the program for cleaning the washboard; only at the station, **the robot may drive out** |
+| `clear-warning` | confirm the reported warning, e.g. the reminder to clean the washboard |
 
-Two settings can be changed the same way. The robot does not move:
+Three settings can be changed the same way. The robot does not move:
 
 ```bash
 .venv/bin/dreame-control mode sweeping
@@ -100,10 +102,11 @@ Two settings can be changed the same way. The robot does not move:
 |---|---|
 | `mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
 | `suction` | `quiet`, `standard`, `strong`, `turbo`; also switches off the maximum suction |
+| `humidity` | `slightly_dry`, `moist`, `wet`; `wet` is refused if the mops are washed too seldom |
 
 They count for the next cleaning. Do not change the mode during a cleaning. While
 **CleanGenius** or **settings per room** are on in the Dreamehome app, the robot
-ignores both; `dreame-control` and `dreame-status` show that. Exit code 1 also means
+ignores all three; `dreame-control` and `dreame-status` show that. Exit code 1 also means
 that the robot accepted a setting but still reports the old value.
 
 `--user`, `--region` and `--save-login` work as above. `--vacuum NAME` selects
@@ -154,6 +157,9 @@ asyncio.run(main())
 | `get_consumables(device)` | only the consumables, they change slowly |
 | `get_properties(device, keys)` | raw values for `(siid, piid)` pairs |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | commands |
+| `start_station_cleaning(device)` | see `can_clean_station(device)`; the robot has to be at its station |
+| `clear_warning(device, error_code)` | confirm a warning if `status.clearable` |
+| `set_mop_humidity(device, level)` | setting; names in `mop_humidity_levels(device.model)` |
 | `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | settings; names in `cleaning_modes(device.model)` and `SUCTION_LEVELS` |
 | `close()` | close the connections; not needed with `async with` |
 
@@ -166,11 +172,13 @@ A value the robot did not report is `None`. Unknown numbers appear as
 |---|---|
 | `state` | e.g. `sweeping`, `paused`, `returning`, `washing`, `charging_completed` |
 | `error_code`, `error` | number (0 = none) and name of the error or warning |
+| `warning`, `clearable` | it is only a warning; it can be confirmed with `clear_warning` |
 | `battery` | % |
 | `charging` | `charging`, `not_charging`, `charging_completed`, `return_to_charge` |
 | `cleaning_mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
 | `suction` | `quiet`, `standard`, `strong`, `turbo` |
 | `max_suction` | the robot uses its maximum instead of `suction` |
+| `mop_humidity`, `wetness` | `slightly_dry`, `moist`, `wet` and the exact value (1 to 32) |
 | `cleangenius`, `room_settings` | on = the robot ignores `cleaning_mode` and `suction` |
 | `cleaned_area`, `cleaning_time` | m² and min of the current cleaning; reset to 0 some time after the end |
 | `station` | what the station does with the mops, e.g. `idle`, `washing`, `drying` |
@@ -244,9 +252,13 @@ Every error is a subclass of `DreameError`.
 - Data of other models come from the original project and were never checked with a real
   robot. Where a feature depends on the firmware or on other values of the robot, the
   library leaves it out. Without a mop attached, the shown mode may be wrong.
+- `humidity slightly_dry` and `clean-station` were tried with the real robot. For the station
+  cleaning it leaves the station, also while it dries the mops. It reports `station_cleaning`
+  within seconds and later `idle` and `not_charging`; then `return_to_dock` sends it back.
+  `clear-warning` follows the original code and was not tried yet.
 - The tested robot reports no value for the mop pads.
 - It is not known how long a saved login stays valid without being used.
-- Not implemented: cleaning single rooms, mop humidity and other settings, live updates, map,
+- Not implemented: cleaning single rooms, other settings, live updates, map,
   cleaning history.
 
 ## Development

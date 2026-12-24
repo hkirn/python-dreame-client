@@ -103,7 +103,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("Cleaning mode: sweeping, suction: standard", out)
         self.assertNotIn("CleanGenius", out)
         self.server.robot[4, 26] = 1
-        self.assertIn("replace mode and suction", self.control("suction", "quiet")[1])
+        self.assertIn("replace mode, suction and mop humidity", self.control("suction", "quiet")[1])
         self.server.changes.clear()
         for args in (("mode",), ("mode", "quiet"), ("start", "quiet")):
             with self.assertRaises(SystemExit):
@@ -111,6 +111,28 @@ class CliTest(unittest.TestCase):
         self.assertEqual((self.server.changes, self.server.actions), ([], []))
         self.server.change_answer = [{"code": 0}]       # accepted, but without effect
         self.assertEqual(self.control("suction", "turbo")[0], 1)
+
+    def test_station_and_warning(self):
+        """Both read the status first and send nothing if it does not fit."""
+        code, out, _ = self.control("clean-station")
+        self.assertEqual((code, self.server.actions), (0, [(4, 4)]))
+        self.assertEqual(self.server.parameters, [[{"piid": 10, "value": "5,1"}]])
+        self.server.actions.clear()
+        for key, value in (((3, 2), 2), ((4, 25), 1), ((2, 1), 1)):
+            with mock.patch.dict(self.server.robot, {key: value}):
+                code, _, err = self.control("clean-station")
+                self.assertEqual(code, 1)
+                self.assertIn("Nothing was sent", err)
+        for number in (0, 69, 107):         # none, an error, a warning that stays
+            self.server.robot[2, 2] = number
+            self.assertEqual(self.control("clear-warning")[0], 1)
+        self.assertEqual(self.server.actions, [])
+        self.server.robot[2, 2] = 114
+        code, out, _ = self.control("clear-warning")
+        self.assertEqual((code, self.server.actions), (0, [(4, 3)]))
+        self.assertIn("Warning: clean mop pad (114)", out)
+        self.server.robot[28, 1] = 20
+        self.assertIn("Mop humidity   moist (20)", self.run_cli("--user", "a@example.org")[1])
 
     def test_control_errors(self):
         """Wrong names send nothing; unclear and refused have their own codes."""

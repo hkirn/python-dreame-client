@@ -44,6 +44,7 @@ class FakeServer:
         self.command = None         # replacement for the answer of the robot
         self.batches = []
         self.actions = []           # (siid, aiid) of received commands
+        self.parameters = []        # their parameters
         self.action_answer = {"code": 0}
         self.robot = dict(ROBOT)
         self.changes = []           # (siid, piid, value) of received settings
@@ -73,6 +74,7 @@ class FakeServer:
         if body["data"]["method"] == "action":
             params = body["data"]["params"]
             self.actions.append((params["siid"], params["aiid"]))
+            self.parameters.append(params["in"])
             if isinstance(self.action_answer, Exception):
                 raise self.action_answer
             return httpx.Response(200, json={"code": 0, "data": {"result": self.action_answer}})
@@ -148,13 +150,13 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status.consumables["main_brush"].percent, 83)
         self.assertNotIn("mop_pad", status.consumables)
         self.assertLessEqual(max(self.server.batches), 15)
-        self.assertEqual(sum(self.server.batches), 22)
+        self.assertEqual(sum(self.server.batches), 23)
         self.server.batches.clear()
         fast = await cloud.get_status(devices[0], consumables=False)
         self.assertEqual((fast.state, fast.consumables), (status.state, {}))
-        self.assertEqual(self.server.batches, [12])
+        self.assertEqual(self.server.batches, [13])
         self.assertEqual(await cloud.get_consumables(devices[0]), status.consumables)
-        self.assertEqual(self.server.batches, [12, 10])
+        self.assertEqual(self.server.batches, [13, 10])
         self.assertEqual((status.max_suction, status.cleangenius, status.room_settings),
                          (True, False, False))
         self.assertEqual(self.server.logins, ["password"])
@@ -301,11 +303,62 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.server.changes, [
             (4, 50, '{"k":"SuctionMax","v":0}'), (4, 4, 3), (4, 4, 0)])
 
+    async def test_mop_humidity(self):
+        """Only "wet" needs a look at the washing interval, which is never changed."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        for level, value in (("slightly_dry", 5), ("moist", 16), ("wet", 27)):
+            await cloud.set_mop_humidity(device, level)
+            status = await cloud.get_status(device, consumables=False)
+            self.assertEqual((status.mop_humidity, status.wetness), (level, value))
+        self.assertEqual(self.server.changes, [(28, 1, 5), (28, 1, 16), (28, 1, 27)])
+        self.assertLessEqual(max(self.server.batches), 15)
+        self.server.changes.clear()
+        self.server.robot[4, 23] = 25 << 8
+        for kind, allowed in ((1, True), (4, True), (2, False), (3, False), (0, False)):
+            self.server.robot[4, 50] = json.dumps([{"k": "BackWashType", "v": kind}])
+            self.server.changes.clear()
+            if allowed:
+                await cloud.set_mop_humidity(device, "wet")
+            else:
+                with self.assertRaises(NotSupportedError):
+                    await cloud.set_mop_humidity(device, "wet")
+            self.assertEqual(len(self.server.changes), allowed)
+        self.server.changes.clear()
+        del self.server.robot[4, 23]
+        with self.assertRaises(NotSupportedError):
+            await cloud.set_mop_humidity(device, "wet")
+        with self.assertRaises(NotSupportedError):
+            await cloud.set_mop_humidity(replace(device, model="dreame.vacuum.new"), "moist")
+        self.assertEqual(self.server.changes, [])
+
+    async def test_station_and_warning(self):
+        """Commands with a parameter are sent once; unfit ones are not sent."""
+        cloud = self.cloud()
+        device = (await cloud.list_vacuums())[0]
+        await cloud.start_station_cleaning(device)
+        await cloud.clear_warning(device, 114)
+        self.assertEqual(self.server.actions, [(4, 4), (4, 3)])
+        self.assertEqual(self.server.parameters,
+                         [[{"piid": 10, "value": "5,1"}], [{"piid": 10, "value": "[114]"}]])
+        # an older firmware would ignore the parameter and wash the mops
+        for wrong in ({"firmware": "4.3.9_1037"}, {"firmware": None}, {"firmware": ""},
+                      {"model": "dreame.vacuum.new"}):
+            with self.assertRaises(NotSupportedError):
+                await cloud.start_station_cleaning(replace(device, **wrong))
+        for number in (0, 69, 107):
+            with self.assertRaises(NotSupportedError):
+                await cloud.clear_warning(device, number)
+        self.server.action_answer = httpx.ReadTimeout("x")
+        with self.assertRaises(NotConfirmedError):
+            await cloud.start_station_cleaning(device)
+        self.assertEqual(len(self.server.actions), 3)
+
     async def test_impossible_settings(self):
         """Unknown names, models and missing values send nothing."""
         cloud = self.cloud()
         device = (await cloud.list_vacuums())[0]
-        for method in (cloud.set_cleaning_mode, cloud.set_suction):
+        for method in (cloud.set_cleaning_mode, cloud.set_suction, cloud.set_mop_humidity):
             with self.assertRaises(ValueError):
                 await method(device, "fly")
         with self.assertRaises(NotSupportedError):

@@ -133,18 +133,22 @@ def headers(username: str, visitor: str, session: Session | None, content_type: 
     return result
 
 
-def action_params(did: str, siid: int, aiid: int) -> dict[str, Any]:
+def action_params(
+    did: str, siid: int, aiid: int, values: dict[int, Any] | None = None
+) -> dict[str, Any]:
     """Build the parameters of a command for the robot.
 
     Args:
         did: Device id.
         siid: Service id, see codes.ACTION_IDS.
         aiid: Action id, see codes.ACTION_IDS.
+        values: Parameters of the action, piid -> value.
 
     Returns:
         Parameters of the method "action".
     """
-    return {"did": did, "siid": siid, "aiid": aiid, "in": []}
+    return {"did": did, "siid": siid, "aiid": aiid,
+            "in": [{"piid": p, "value": v} for p, v in (values or {}).items()]}
 
 
 def property_params(did: str, siid: int, piid: int, value: Any) -> list[dict[str, Any]]:

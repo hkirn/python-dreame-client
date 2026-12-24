@@ -43,17 +43,29 @@ PROPERTIES = [
     "MAIN_BRUSH_LEFT", "MAIN_BRUSH_TIME_LEFT", "SIDE_BRUSH_LEFT", "SIDE_BRUSH_TIME_LEFT",
     "FILTER_LEFT", "FILTER_TIME_LEFT", "SENSOR_DIRTY_LEFT", "SENSOR_DIRTY_TIME_LEFT",
     "MOP_PAD_LEFT", "MOP_PAD_TIME_LEFT", "CUSTOMIZED_CLEANING", "AUTO_SWITCH_SETTINGS",
+    "CLEANING_PROPERTIES", "WETNESS_LEVEL",
 ]
 #: keys used by the library inside the property AUTO_SWITCH_SETTINGS
-SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER"]
+SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER", "SELF_CLEAN_FREQUENCY"]
 #: actions used by the library
-ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE"]
+ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE", "START_WASHING", "CLEAR_WARNING"]
 #: feature in codes.py -> capabilities of the original that imply it (as in the original
 #: function DreameVacuumDeviceCapability.load, except for what depends on properties)
 FEATURES = {
     "MOP_PAD_LIFTING": {"MOP_PAD_LIFTING", "MOP_PAD_LIFTING_PLUS", "MOP_PAD_UNMOUNTING"},
     "MOPPING_AFTER_SWEEPING": {"MOPPING_AFTER_SWEEPING"},
     "LEGACY_WARNINGS": {"LEGACY_WARNINGS"},
+    "WETNESS_LEVEL": {"WETNESS_LEVEL"},
+    "STATION_CLEANING": {"GEN5"},
+}
+#: feature -> check of the capabilities; True = the model works in another way
+EXCLUDED = {
+    # other property, other range or other scale
+    "WETNESS_LEVEL": lambda found: (
+        "ONBOARD_WETNESS_LEVEL" in found or "MOP_CLEAN_FREQUENCY" in found
+        or (("MOPPING_SETTINGS" in found or "MOPPING_TYPE" in found)
+            and found.get("CLEANING_ROUTE") != 1)),
+    "STATION_CLEANING": lambda found: "WASHLESS_BASE" in found,
 }
 #: file -> class -> functions re-implemented by hand
 WATCHED = {
@@ -68,10 +80,15 @@ WATCHED = {
                                "return_to_base", "locate", "combine_group_value",
                                "set_cleaning_mode", "_update_cleaning_mode",
                                "set_suction_level", "_update_suction_level",
-                               "set_auto_switch_property", "_auto_switch_settings_changed"],
+                               "set_auto_switch_property", "_auto_switch_settings_changed",
+                               "clear_warning", "start_station_cleaning", "start_self_wash_base",
+                               "set_wetness_level", "_update_water_level",
+                               "_wetness_level_changed"],
         "DreameVacuumDeviceStatus": ["state", "error", "charging_status", "suction_level",
                                      "self_wash_base_status", "max_suction_power",
-                                     "cleangenius_cleaning", "customized_cleaning"]},
+                                     "cleangenius_cleaning", "customized_cleaning",
+                                     "has_warning", "station_cleaning", "docked",
+                                     "wetness_level", "self_clean_frequency"]},
 }
 
 
@@ -184,6 +201,25 @@ def mapped_ids(tree: ast.Module, enum: str, second: str, wanted: list[str]) -> d
     return {name: found[name] for name in wanted}
 
 
+def warnings(types: ast.Module) -> list[int]:
+    """Read which numbers of the error table are only warnings.
+
+    Args:
+        types: Syntax tree of types.py.
+
+    Returns:
+        Sorted numbers.
+
+    Raises:
+        SystemExit: The original has no such list any more.
+    """
+    numbers = enum_values(find_class(types, "DreameVacuumErrorCode"))
+    for node in types.body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "WARNING_ERROR_CODE":
+            return sorted(numbers[item.attr] for item in node.value.elts)
+    raise SystemExit("WARNING_ERROR_CODE is missing in the original: adapt tools/sync_upstream.py")
+
+
 def model_data(types: ast.Module) -> tuple[dict[str, list[str]], dict[str, list[int]]]:
     """Read the special features of all models.
 
@@ -201,7 +237,8 @@ def model_data(types: ast.Module) -> tuple[dict[str, list[str]], dict[str, list[
     for model in sorted(index):
         found = {names.get(c[0]): c[1] for c in capabilities[devices[index[model]][2]] or []}
         for feature, implied_by in FEATURES.items():
-            if any(found.get(name) == 1 for name in implied_by):
+            if (any(found.get(name) == 1 for name in implied_by)
+                    and not EXCLUDED.get(feature, lambda _: False)(found)):
                 features[feature].append(model)
         numbers = [int(n) for n in str(found.get("IGNORED_WARNINGS", "")).split(",") if n.isdigit()]
         if numbers:
@@ -230,6 +267,9 @@ def generate() -> str:
         lines += [f'    {number}: "{name.lower()}",'
                   for name, number in enum_values(find_class(types, enum)).items() if number >= 0]
         lines.append("}")
+    lines += ["", "#: numbers from ERRORS that are only warnings",
+              *textwrap.wrap(f"WARNINGS = frozenset({warnings(types)})", 92,
+                             subsequent_indent=" " * 4)]
     lines += ["", "#: property -> (siid, piid)", "PROPERTY_IDS = {"]
     lines += [f'    "{name}": {ids},' for name, ids
               in mapped_ids(types, "DreameVacuumProperty", "piid", PROPERTIES).items()]

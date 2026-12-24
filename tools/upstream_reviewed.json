@@ -31,6 +31,12 @@
   "dreame/device.py:DreameVacuumDevice._update_suction_level": "c70a694c6d5feafc",
   "dreame/device.py:DreameVacuumDevice.set_auto_switch_property": "e632f6ee3c94cd52",
   "dreame/device.py:DreameVacuumDevice._auto_switch_settings_changed": "5753f73c3bcb192f",
+  "dreame/device.py:DreameVacuumDevice.clear_warning": "a0366c3348251be1",
+  "dreame/device.py:DreameVacuumDevice.start_station_cleaning": "3ac05810521d1364",
+  "dreame/device.py:DreameVacuumDevice.start_self_wash_base": "159a06f79fd2469d",
+  "dreame/device.py:DreameVacuumDevice.set_wetness_level": "eb3bf5dadebec45f",
+  "dreame/device.py:DreameVacuumDevice._update_water_level": "817374b719e37df1",
+  "dreame/device.py:DreameVacuumDevice._wetness_level_changed": "7ad787819e14197e",
   "dreame/device.py:DreameVacuumDeviceStatus.state": "8f4acb35516e5194",
   "dreame/device.py:DreameVacuumDeviceStatus.error": "b55a4f9ab7a1599d",
   "dreame/device.py:DreameVacuumDeviceStatus.charging_status": "087eed802437c503",
@@ -38,5 +44,10 @@
   "dreame/device.py:DreameVacuumDeviceStatus.self_wash_base_status": "c4e4fe9ce26907c2",
   "dreame/device.py:DreameVacuumDeviceStatus.max_suction_power": "d8e0d074c198393e",
   "dreame/device.py:DreameVacuumDeviceStatus.cleangenius_cleaning": "f4ce77781ae258f3",
-  "dreame/device.py:DreameVacuumDeviceStatus.customized_cleaning": "b96dc35b7b7f4926"
+  "dreame/device.py:DreameVacuumDeviceStatus.customized_cleaning": "b96dc35b7b7f4926",
+  "dreame/device.py:DreameVacuumDeviceStatus.has_warning": "26b779800ce8fb1f",
+  "dreame/device.py:DreameVacuumDeviceStatus.station_cleaning": "587565b1b8e9fbd8",
+  "dreame/device.py:DreameVacuumDeviceStatus.docked": "3525aa4647145a81",
+  "dreame/device.py:DreameVacuumDeviceStatus.wetness_level": "39e32ffd19eda6f5",
+  "dreame/device.py:DreameVacuumDeviceStatus.self_clean_frequency": "688be8c8c0c43257"
 }

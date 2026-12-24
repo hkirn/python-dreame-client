@@ -15,20 +15,23 @@ from .errors import (
 )
 from .models import (
     CLEANING_MODES,
+    MOP_HUMIDITY_LEVELS,
     SUCTION_LEVELS,
     Consumable,
     Device,
     RequestInfo,
     Session,
     VacuumStatus,
+    can_clean_station,
     cleaning_modes,
+    mop_humidity_levels,
 )
 
-__version__ = "0.6.1"
+__version__ = "0.7.0"
 
 __all__ = [
-    "CLEANING_MODES", "SUCTION_LEVELS", "AuthError", "CommandError", "Consumable", "Device",
+    "CLEANING_MODES", "MOP_HUMIDITY_LEVELS", "SUCTION_LEVELS", "AuthError", "CommandError", "Consumable", "Device",
     "DeviceUnavailableError", "DreameCloud", "DreameError", "NoConnectionError",
     "NotConfirmedError", "NotSupportedError", "RateLimitedError", "RequestError", "RequestInfo", "ServerError",
-    "Session", "VacuumStatus", "cleaning_modes",
+    "Session", "VacuumStatus", "can_clean_station", "cleaning_modes", "mop_humidity_levels",
 ]

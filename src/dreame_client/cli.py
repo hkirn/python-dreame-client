@@ -14,7 +14,14 @@ from typing import Any, Awaitable, Callable
 
 from .client import DreameCloud
 from .errors import AuthError, DreameError, NotConfirmedError
-from .models import CLEANING_MODES, SUCTION_LEVELS, Device, Session, VacuumStatus
+from .models import (
+    CLEANING_MODES,
+    MOP_HUMIDITY_LEVELS,
+    SUCTION_LEVELS,
+    Device,
+    Session,
+    VacuumStatus,
+)
 
 
 def session_file() -> pathlib.Path:
@@ -94,11 +101,13 @@ def _text(device: Device, status: VacuumStatus | None) -> str:
         mode = f"raw value {status.raw['4.23']}"
     rows = [
         ("State", words(status.state)),
-        ("Error", None if status.error_code is None else error),
+        ("Warning" if status.warning else "Error", None if status.error_code is None else error),
         ("Battery", unit(status.battery, "%")),
         ("Charging", words(status.charging)),
         ("Cleaning mode", mode),
         ("Suction", "maximum" if status.max_suction else words(status.suction)),
+        ("Mop humidity", None if status.wetness is None
+         else f"{words(status.mop_humidity)} ({status.wetness})"),
         ("CleanGenius", "on" if status.cleangenius else None),
         ("Room settings", "on" if status.room_settings else None),
         ("Cleaned area", unit(status.cleaned_area, "m²")),
@@ -119,14 +128,20 @@ COMMANDS = {
     "stop": ("stop", "end the cleaning, the robot stays where it is"),
     "dock": ("return_to_dock", "end the cleaning and return to the station"),
     "locate": ("locate", "play a sound, the robot does not move"),
+    "clean-station": ("start_station_cleaning", "start the cleaning of the washboard"),
+    "clear-warning": ("clear_warning", "confirm the warning that the robot reports"),
 }
 #: setting -> (method of DreameCloud, allowed values, field of VacuumStatus, help)
 SETTINGS = {
     "mode": ("set_cleaning_mode", CLEANING_MODES, "cleaning_mode", "what the next cleaning does"),
     "suction": ("set_suction", SUCTION_LEVELS, "suction", "suction level"),
+    "humidity": ("set_mop_humidity", MOP_HUMIDITY_LEVELS, "mop_humidity", "how wet the mops are"),
 }
 #: Waiting time (s) after a command before the state is read
 SETTLE_SECONDS = 3
+#: States of robot and station in which the station can be cleaned
+_AT_STATION = {"charging", "charging_completed", "smart_charging", "idle", "drying"}
+_STATION_FREE = {"idle", "drying"}
 
 
 async def _status(cloud: DreameCloud, args: argparse.Namespace) -> int:
@@ -162,6 +177,37 @@ async def _status(cloud: DreameCloud, args: argparse.Namespace) -> int:
     return 3 if failed or not results else 0
 
 
+async def _send(cloud: DreameCloud, device: Device, command: str) -> str | None:
+    """Send a command that is not a setting.
+
+    Args:
+        cloud: Client.
+        device: The robot.
+        command: Key of COMMANDS.
+
+    Returns:
+        None, or why nothing was sent.
+
+    Raises:
+        DreameError: See DreameCloud.
+    """
+    method = getattr(cloud, COMMANDS[command][0])
+    if command == "clean-station":
+        status = await cloud.get_status(device, consumables=False)
+        if (status.state not in _AT_STATION or status.station not in _STATION_FREE
+                or status.charging not in ("charging", "charging_completed")):
+            return (f"the robot has to be at its station, which must not be busy "
+                    f"(state {status.state}, station {status.station}, {status.charging})")
+    elif command == "clear-warning":
+        status = await cloud.get_status(device, consumables=False)
+        if not status.clearable:
+            return f"there is no warning to confirm (number {status.error_code})"
+        await method(device, status.error_code)
+        return None
+    await method(device)
+    return None
+
+
 async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
     """Send one command or setting to one robot and show the result afterwards.
 
@@ -171,7 +217,7 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
 
     Returns:
         Exit code: 0 = the robot accepted it, 1 = it accepted a setting but reports
-        another value, 3 = no unambiguous robot.
+        another value or nothing was sent, 3 = no unambiguous robot.
     """
     devices = await cloud.list_vacuums()
     found = [d for d in devices if args.vacuum in (None, d.name)]
@@ -184,7 +230,10 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
     if setting:
         await getattr(cloud, setting[0])(device, args.value)
     else:
-        await getattr(cloud, COMMANDS[args.command][0])(device)
+        problem = await _send(cloud, device, args.command)
+        if problem:
+            print(f"Nothing was sent: {problem}", file=sys.stderr)
+            return 1
     print(f"{device.name}: {args.command} accepted")
     await asyncio.sleep(SETTLE_SECONDS)
     try:
@@ -193,11 +242,15 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
         print(f"The state could not be read: {ex}", file=sys.stderr)
     else:
         print(f"State: {(status.state or 'unknown').replace('_', ' ')}")
+        if status.error:
+            print(f"{'Warning' if status.warning else 'Error'}: "
+                  f"{status.error.replace('_', ' ')} ({status.error_code})")
         if setting:
-            print(f"Cleaning mode: {status.cleaning_mode}, suction: {status.suction}")
+            print(f"Cleaning mode: {status.cleaning_mode}, suction: {status.suction}, "
+                  f"mop humidity: {status.mop_humidity} ({status.wetness})")
             if status.cleangenius or status.room_settings:
                 print("CleanGenius or room settings are on in the Dreamehome app, "
-                      "they replace mode and suction.")
+                      "they replace mode, suction and mop humidity.")
             if getattr(status, setting[2]) != args.value:
                 print("The robot does not report the new value.", file=sys.stderr)
                 return 1
@@ -314,9 +367,9 @@ def control_main(argv: list[str] | None = None) -> int:
     parser = _parser("dreame-control", "Send a command or a setting to a Dreame robot vacuum.")
     parser.formatter_class = argparse.RawDescriptionHelpFormatter
     parser.epilog = "commands:\n" + "\n".join(
-        f"  {name:8} {text}" for name, (_, text) in COMMANDS.items())
+        f"  {name:14} {text}" for name, (_, text) in COMMANDS.items())
     parser.epilog += "\n\nsettings with their values:\n" + "\n".join(
-        f"  {name:8} {text}: {', '.join(values)}"
+        f"  {name:14} {text}: {', '.join(values)}"
         for name, (_, values, _, text) in SETTINGS.items())
     parser.add_argument("command", choices=[*COMMANDS, *SETTINGS])
     parser.add_argument("value", nargs="?", help="new value, only for settings")
