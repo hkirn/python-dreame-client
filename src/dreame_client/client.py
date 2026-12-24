@@ -43,6 +43,11 @@ RENEW_MARGIN = 600
 MAX_PROPERTIES = 15
 #: Waiting time (s) before each repetition of a request after a temporary failure
 RETRY_DELAYS = (0.5, 1.0)
+#: The same after a reading request that did not reach the robot
+ROBOT_RETRY_DELAYS = (1.0, 2.0)
+#: Code of the cloud for "device offline". It often comes although the robot is online and
+#: works again seconds later. Whether the robot got the request is unknown.
+ROBOT_UNREACHABLE = 80001
 
 
 class DreameCloud:
@@ -257,6 +262,7 @@ class DreameCloud:
 
         Raises:
             AuthError: The session was refused, also after a renewal.
+            DeviceUnavailableError: The cloud did not reach the robot.
             RequestError: The server reported an error.
             DreameError: Any other failure.
         """
@@ -273,6 +279,8 @@ class DreameCloud:
                 raise AuthError("the server refuses the session")
             await self._renew(session.access_token)
         answer = _json(response)
+        if answer.get("code") == ROBOT_UNREACHABLE:
+            raise DeviceUnavailableError("the cloud did not reach the robot")
         if answer.get("code") != 0:
             text = answer.get("msg") or answer.get("message") or "unknown error"
             raise RequestError(f"{text} (code {answer.get('code')})", answer.get("code"))
@@ -354,12 +362,17 @@ class DreameCloud:
             Result sent by the robot.
 
         Raises:
-            DeviceUnavailableError: The robot did not answer, also not the second time.
+            DeviceUnavailableError: The robot did not answer, also not after repetitions.
         """
-        for _ in range(2):
-            data = await self._call(*self._message(device, method, params))
+        for delay in (*ROBOT_RETRY_DELAYS, None):
+            try:
+                data = await self._call(*self._message(device, method, params))
+            except DeviceUnavailableError:
+                data = None
             if data and data.get("result") is not None:
                 return data["result"]
+            if delay is not None:
+                await asyncio.sleep(delay)
         raise DeviceUnavailableError("the robot did not answer")
 
     async def get_status(self, device: Device) -> VacuumStatus:
@@ -534,7 +547,7 @@ class DreameCloud:
             data = await self._call(*self._message(device, method, params), repeat=False)
         except RateLimitedError:
             raise
-        except (NoConnectionError, ServerError) as ex:
+        except (DeviceUnavailableError, NoConnectionError, ServerError) as ex:
             raise NotConfirmedError(f"no confirmation from the robot: {ex}") from ex
         return data.get("result") if isinstance(data, dict) else None
 

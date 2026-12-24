@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 – 2026-12-24
+
+- Code 80001 of the cloud ("device offline", often wrong): reading is repeated up to twice,
+  then `DeviceUnavailableError`; changes are never repeated and raise `NotConfirmedError`
+
 ## 0.5.0 – 2026-12-24
 
 - `on_request` reports duration and result of every request, e.g. for a log

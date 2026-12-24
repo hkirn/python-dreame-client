@@ -82,6 +82,8 @@ class FakeServer:
             self.changes.append((params["siid"], params["piid"], params["value"]))
             if isinstance(self.change_answer, Exception):
                 raise self.change_answer
+            if isinstance(self.change_answer, httpx.Response):
+                return self.change_answer
             answer = self.change_answer or [{**params, "code": 0}]
             if not self.change_answer and params["piid"] != 50:
                 self.robot[params["siid"], params["piid"]] = params["value"]
@@ -121,6 +123,9 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         """Create a server and skip the waiting times."""
         self.server = FakeServer()
+        robot = mock.patch("dreame_client.client.ROBOT_RETRY_DELAYS", (0, 0))
+        robot.start()
+        self.addCleanup(robot.stop)
         patcher = mock.patch("dreame_client.client.RETRY_DELAYS", (0, 0))
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -233,6 +238,24 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
             await cloud.start(device)
         self.assertEqual((len(self.server.actions), self.server.failures), (2, []))
 
+    async def test_unreachable_robot(self):
+        """Code 80001: reading is repeated, for changes the result is unclear."""
+        cloud = self.cloud()
+        [device] = await cloud.list_vacuums()
+        failure = httpx.Response(200, json={"code": 80001, "msg": "offline"})
+        self.server.failures = [failure] * 2
+        self.assertEqual((await cloud.get_status(device)).battery, 100)
+        self.server.failures = [failure] * 3
+        with self.assertRaises(DeviceUnavailableError):
+            await cloud.get_status(device)
+        self.server.failures = [failure]
+        with self.assertRaises(NotConfirmedError):
+            await cloud.pause(device)
+        self.server.change_answer = failure
+        with self.assertRaises(NotConfirmedError):
+            await cloud.set_suction(device, "quiet")
+        self.assertEqual((self.server.actions, len(self.server.changes)), ([], 1))
+
     async def test_command_after_refused_token(self):
         """A command refused because of the token is sent again after the renewal."""
         cloud = self.cloud()
@@ -320,7 +343,7 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
             ("get_properties", done, 1),
             ('set_properties 4.50={"k":"SuctionMax","v":0}', done, 1),
             ("set_properties 4.4=2", done, 1), ("action 7.1", done, 1),
-            ("get_properties", silent, 1), ("get_properties", silent, 1),
+            *[("get_properties", silent, 1)] * 3,
             *(("list_vacuums", "HTTP 503", n) for n in (1, 2, 3))])
         self.assertTrue(all(i.seconds >= 0 for i in infos))
 
