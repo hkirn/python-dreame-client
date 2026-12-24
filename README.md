@@ -8,7 +8,7 @@ are registered in the **Dreamehome** app: read the status and send basic command
 - Login, device list, status, wearing parts
 - Start, pause, stop, return to the station, locate
 - Set the cleaning mode and the suction level
-- Asynchronous, only two direct dependencies (`httpx`, `pycryptodome`), no Home Assistant
+- Asynchronous, only one direct dependency (`httpx`), no Home Assistant
 - The password does not have to be stored: the login is renewed with tokens
 
 > **Not affiliated with Dreame.** The interface is not documented by the
@@ -253,6 +253,7 @@ Every error is a subclass of `DreameError`.
 
 ```bash
 git submodule update --init
+.venv/bin/pip install -e ".[test]"
 .venv/bin/python -m unittest discover -s tests
 ```
 

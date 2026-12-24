@@ -24,7 +24,7 @@ from .models import (
     cleaning_modes,
 )
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 __all__ = [
     "CLEANING_MODES", "SUCTION_LEVELS", "AuthError", "CommandError", "Consumable", "Device",

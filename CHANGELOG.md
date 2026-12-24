@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 – 2026-12-24
+
+- No dependency on `pycryptodome` any more: the one header that needs AES is encrypted with a
+  small function in plain Python
+
 ## 0.6.0 – 2026-12-24
 
 - `get_status(device, consumables=False)` needs one request to the robot instead of two

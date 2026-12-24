@@ -13,8 +13,7 @@ import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from Crypto.Cipher import AES
-from Crypto.Util.Padding import pad
+from ._aes import encrypt_ecb
 
 if TYPE_CHECKING:
     from .models import Session
@@ -128,8 +127,8 @@ def headers(username: str, visitor: str, session: Session | None, content_type: 
     if session:
         if session.region and session.lang and session.country:
             text = f"{session.region}|{session.lang}|{session.country}".encode()
-            cipher = AES.new(CLIENT_KEY.encode(), AES.MODE_ECB)
-            result["dreame-rlc"] = base64.b64encode(cipher.encrypt(pad(text, 16))).decode()
+            result["dreame-rlc"] = base64.b64encode(
+                encrypt_ecb(CLIENT_KEY.encode(), text)).decode()
         result["dreame-auth"] = session.access_token
     return result
 

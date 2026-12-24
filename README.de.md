@@ -8,7 +8,7 @@ die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle 
 - Login, Geräteliste, Status, Verschleißteile
 - Start, Pause, Stopp, zurück zur Station, Orten
 - Reinigungsmodus und Saugstufe einstellen
-- Asynchron, nur zwei direkte Abhängigkeiten (`httpx`, `pycryptodome`), kein Home Assistant
+- Asynchron, nur eine direkte Abhängigkeit (`httpx`), kein Home Assistant
 - Das Passwort muss nicht gespeichert werden: Die Anmeldung wird über Tokens erneuert
 
 > **Keine Verbindung zu Dreame.** Der Hersteller dokumentiert die Schnittstelle
@@ -256,6 +256,7 @@ Alle Fehler sind Unterklassen von `DreameError`.
 
 ```bash
 git submodule update --init
+.venv/bin/pip install -e ".[test]"
 .venv/bin/python -m unittest discover -s tests
 ```
 

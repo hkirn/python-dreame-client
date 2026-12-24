@@ -11,6 +11,7 @@ import json
 import pathlib
 import sys
 import unittest
+from random import Random
 from typing import Any, Dict
 from unittest import mock
 
@@ -18,6 +19,7 @@ from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad
 
 from dreame_client import protocol
+from dreame_client._aes import encrypt_ecb
 from dreame_client.models import Session, cleaning_mode_value
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
@@ -89,6 +91,14 @@ class UpstreamTest(unittest.TestCase):
         """Body of the token renewal."""
         self.original.login()
         self.assertEqual(self.logins[1][3], protocol.refresh_body("aaa.bbb-c_c"))
+
+    def test_aes(self):
+        """Our AES gives the same as the library that the original uses."""
+        random = Random(1)
+        for length in range(200):
+            key, data = random.randbytes(16), random.randbytes(length)
+            self.assertEqual(encrypt_ecb(key, data),
+                             AES.new(key, AES.MODE_ECB).encrypt(pad(data, 16)))
 
     def test_headers(self):
         """Headers of requests after the login."""

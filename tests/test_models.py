@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from dreame_client import NotSupportedError, codes
+from dreame_client import NotSupportedError, _aes, codes, protocol
 from dreame_client.models import (
     CLEANING_MODES,
     Session,
@@ -79,6 +79,22 @@ class ParseTest(unittest.TestCase):
 
 class ProtocolTest(unittest.TestCase):
     """Signature and secrets"""
+
+    def test_aes(self):
+        """Example from FIPS 197, appendix C.1, and the padding."""
+        key, block = bytes(range(16)), bytes.fromhex("00112233445566778899aabbccddeeff")
+        encrypted = _aes.encrypt_ecb(key, block)
+        self.assertEqual(encrypted[:16].hex(), "69c4e0d86a7b0430d8cdb78070b4c55a")
+        self.assertEqual([len(_aes.encrypt_ecb(key, bytes(n))) for n in (0, 15, 16)],
+                         [16, 16, 32])
+        with self.assertRaises(ValueError):
+            _aes.encrypt_ecb(b"short", block)
+
+    def test_region_header(self):
+        """The encrypted header is the one that the real cloud has accepted so far."""
+        session = Session("T", "r", 0, "eu", "de", "DE", "000000")
+        self.assertEqual(protocol.headers("u", "v", session, protocol.JSON)["dreame-rlc"],
+                         "ApmqNjItoD5Av9nEp24gfA==")
 
     def test_signature(self):
         """Reference value calculated with the original dreame-vacuum code."""
