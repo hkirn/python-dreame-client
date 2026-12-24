@@ -151,7 +151,8 @@ asyncio.run(main())
 |---|---|
 | `login()` | Zugangsdaten vorab prüfen; die anderen Methoden melden sich selbst an |
 | `list_vacuums()` | Liste von `Device` (`id`, `name`, `model`, `firmware`, `online`) |
-| `get_status(device)` | `VacuumStatus`, siehe unten |
+| `get_status(device)` | `VacuumStatus`, siehe unten; mit `consumables=False` in der halben Zeit |
+| `get_consumables(device)` | nur die Verschleißteile, sie ändern sich langsam |
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
 | `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | Einstellungen; Namen in `cleaning_modes(device.model)` und `SUCTION_LEVELS` |

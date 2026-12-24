@@ -149,6 +149,12 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("mop_pad", status.consumables)
         self.assertLessEqual(max(self.server.batches), 15)
         self.assertEqual(sum(self.server.batches), 22)
+        self.server.batches.clear()
+        fast = await cloud.get_status(devices[0], consumables=False)
+        self.assertEqual((fast.state, fast.consumables), (status.state, {}))
+        self.assertEqual(self.server.batches, [12])
+        self.assertEqual(await cloud.get_consumables(devices[0]), status.consumables)
+        self.assertEqual(self.server.batches, [12, 10])
         self.assertEqual((status.max_suction, status.cleangenius, status.room_settings),
                          (True, False, False))
         self.assertEqual(self.server.logins, ["password"])

@@ -192,16 +192,37 @@ class VacuumStatus:
         return asdict(self)
 
 
-def status_keys() -> list[tuple[int, int]]:
+def status_keys(consumables: bool = True) -> list[tuple[int, int]]:
     """List the properties that are needed for a status.
+
+    Args:
+        consumables: Include the ones of the consumables.
 
     Returns:
         (siid, piid) pairs without duplicates.
     """
-    keys = list(PROPERTIES.values())
-    for pair in CONSUMABLES.values():
-        keys.extend(pair)
-    return keys
+    return [*PROPERTIES.values(), *(consumable_keys() if consumables else ())]
+
+
+def consumable_keys() -> list[tuple[int, int]]:
+    """List the properties of the consumables as (siid, piid) pairs."""
+    return [key for pair in CONSUMABLES.values() for key in pair]
+
+
+def parse_consumables(values: dict[tuple[int, int], Any]) -> dict[str, Consumable]:
+    """Convert raw property values into the state of the consumables.
+
+    Args:
+        values: (siid, piid) -> value; missing entries were not reported.
+
+    Returns:
+        Name -> state, only for the consumables the robot has reported.
+    """
+    return {
+        name: Consumable(values.get(percent), values.get(hours))
+        for name, (percent, hours) in CONSUMABLES.items()
+        if values.get(percent) is not None or values.get(hours) is not None
+    }
 
 
 def _name(names: dict[int, str], value: Any) -> str | None:
@@ -359,10 +380,6 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         cleaned_area=raw["cleaned_area"],
         cleaning_time=raw["cleaning_time"],
         station=_name(codes.STATION_STATES, raw["station"]),
-        consumables={
-            name: Consumable(values.get(percent), values.get(hours))
-            for name, (percent, hours) in CONSUMABLES.items()
-            if values.get(percent) is not None or values.get(hours) is not None
-        },
+        consumables=parse_consumables(values),
         raw={f"{s}.{p}": value for (s, p), value in sorted(values.items())},
     )

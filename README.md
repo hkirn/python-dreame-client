@@ -150,7 +150,8 @@ asyncio.run(main())
 |---|---|
 | `login()` | check the credentials early; the other methods log in by themselves |
 | `list_vacuums()` | list of `Device` (`id`, `name`, `model`, `firmware`, `online`) |
-| `get_status(device)` | `VacuumStatus`, see below |
+| `get_status(device)` | `VacuumStatus`, see below; with `consumables=False` in half the time |
+| `get_consumables(device)` | only the consumables, they change slowly |
 | `get_properties(device, keys)` | raw values for `(siid, piid)` pairs |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | commands |
 | `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | settings; names in `cleaning_modes(device.model)` and `SUCTION_LEVELS` |

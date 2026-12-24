@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 – 2026-12-24
+
+- `get_status(device, consumables=False)` needs one request to the robot instead of two
+- `get_consumables(device)`
+
 ## 0.5.1 – 2026-12-24
 
 - Code 80001 of the cloud ("device offline", often wrong): reading is repeated up to twice,

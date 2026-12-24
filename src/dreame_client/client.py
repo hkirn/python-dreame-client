@@ -25,11 +25,14 @@ from .errors import (
 )
 from .models import (
     SUCTION_LEVELS,
+    Consumable,
     Device,
     RequestInfo,
     Session,
     VacuumStatus,
     cleaning_mode_value,
+    consumable_keys,
+    parse_consumables,
     parse_status,
     status_keys,
     switches,
@@ -375,11 +378,13 @@ class DreameCloud:
                 await asyncio.sleep(delay)
         raise DeviceUnavailableError("the robot did not answer")
 
-    async def get_status(self, device: Device) -> VacuumStatus:
+    async def get_status(self, device: Device, consumables: bool = True) -> VacuumStatus:
         """Read the status of a robot.
 
         Args:
             device: Robot from :meth:`list_vacuums`.
+            consumables: Read them too. False halves the time, because one request to the
+                robot is enough; they change slowly, see :meth:`get_consumables`.
 
         Returns:
             The current status.
@@ -388,7 +393,22 @@ class DreameCloud:
             DeviceUnavailableError: The robot did not answer.
             DreameError: Any other failure.
         """
-        return parse_status(device.model, await self.get_properties(device, status_keys()))
+        return parse_status(
+            device.model, await self.get_properties(device, status_keys(consumables)))
+
+    async def get_consumables(self, device: Device) -> dict[str, Consumable]:
+        """Read how long the consumables of a robot last.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Returns:
+            Like VacuumStatus.consumables.
+
+        Raises:
+            DreameError: As for :meth:`get_status`.
+        """
+        return parse_consumables(await self.get_properties(device, consumable_keys()))
 
     # ---- commands --------------------------------------------------------
     async def start(self, device: Device) -> None:
