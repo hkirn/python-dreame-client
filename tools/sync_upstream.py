@@ -43,12 +43,14 @@ PROPERTIES = [
     "MAIN_BRUSH_LEFT", "MAIN_BRUSH_TIME_LEFT", "SIDE_BRUSH_LEFT", "SIDE_BRUSH_TIME_LEFT",
     "FILTER_LEFT", "FILTER_TIME_LEFT", "SENSOR_DIRTY_LEFT", "SENSOR_DIRTY_TIME_LEFT",
     "MOP_PAD_LEFT", "MOP_PAD_TIME_LEFT", "CUSTOMIZED_CLEANING", "AUTO_SWITCH_SETTINGS",
-    "CLEANING_PROPERTIES", "WETNESS_LEVEL",
+    "CLEANING_PROPERTIES", "WETNESS_LEVEL", "MAP_DATA", "FRAME_INFO", "OBJECT_NAME",
+    "OLD_MAP_DATA",
 ]
 #: keys used by the library inside the property AUTO_SWITCH_SETTINGS
 SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER", "SELF_CLEAN_FREQUENCY"]
 #: actions used by the library
-ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE", "START_WASHING", "CLEAR_WARNING"]
+ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE", "START_WASHING", "CLEAR_WARNING",
+           "REQUEST_MAP"]
 #: feature in codes.py -> capabilities of the original that imply it (as in the original
 #: function DreameVacuumDeviceCapability.load, except for what depends on properties)
 FEATURES = {
@@ -57,6 +59,7 @@ FEATURES = {
     "LEGACY_WARNINGS": {"LEGACY_WARNINGS"},
     "WETNESS_LEVEL": {"WETNESS_LEVEL"},
     "STATION_CLEANING": {"GEN5"},
+    "NEW_MAP_FORMAT": {"MAP_V2"},
 }
 #: feature -> check of the capabilities; True = the model works in another way
 EXCLUDED = {
@@ -91,6 +94,10 @@ WATCHED = {
                                      "has_warning", "station_cleaning", "docked",
                                      "washing_paused",
                                      "wetness_level", "self_clean_frequency"]},
+    "dreame/map.py": {
+        "DreameMapVacuumMapManager": ["_request_map", "_request_i_map", "_get_object_file_data",
+                                      "map_version"],
+        "DreameVacuumMapDecoder": ["decode_map_partial", "decode_map_data_from_partial"]},
 }
 
 
@@ -248,6 +255,21 @@ def model_data(types: ast.Module) -> tuple[dict[str, list[str]], dict[str, list[
     return features, ignored
 
 
+def map_ivs() -> dict[str, list[str]]:
+    """Read which initial vector the encrypted maps of a model use.
+
+    Returns:
+        Initial vector -> sorted model codes. Models without encryption are left out.
+    """
+    devices, _, ivs, index = unpack(constant(parse("dreame/const.py"), "DEVICE_INFO"))
+    result = {}
+    for model in sorted(index):
+        device = devices[index[model]]
+        if len(device) == 4:
+            result.setdefault(ivs[device[3]], []).append(model)
+    return result
+
+
 def generate() -> str:
     """Create the content of codes.py.
 
@@ -291,6 +313,16 @@ def generate() -> str:
                   '    """.split()),']
     lines += ["}", "", "#: model -> warnings without meaning", "IGNORED_WARNINGS = {"]
     lines += [f'    "{model}": {numbers},' for model, numbers in ignored.items()]
+    lines += ["}", "", "#: number of a room type -> name", "ROOM_TYPES = {"]
+    lines += [f'    {number}: "{name.lower().replace(" ", "_")}",' for number, name
+              in constant(types, "SEGMENT_TYPE_CODE_TO_NAME").items()]
+    lines += ["}", "", "#: initial vector for decrypting the map -> models that use it",
+              "MAP_IVS = {"]
+    for iv, models in map_ivs().items():
+        lines += [f'    {iv!r}: frozenset("""',
+                  *textwrap.wrap(" ".join(models), 92, initial_indent=" " * 8,
+                                 subsequent_indent=" " * 8),
+                  '    """.split()),']
     return "\n".join([*lines, "}", ""])
 
 

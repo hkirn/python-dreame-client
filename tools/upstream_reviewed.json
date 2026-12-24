@@ -51,5 +51,11 @@
   "dreame/device.py:DreameVacuumDeviceStatus.docked": "3525aa4647145a81",
   "dreame/device.py:DreameVacuumDeviceStatus.washing_paused": "abb1f3c776b2e185",
   "dreame/device.py:DreameVacuumDeviceStatus.wetness_level": "39e32ffd19eda6f5",
-  "dreame/device.py:DreameVacuumDeviceStatus.self_clean_frequency": "688be8c8c0c43257"
+  "dreame/device.py:DreameVacuumDeviceStatus.self_clean_frequency": "688be8c8c0c43257",
+  "dreame/map.py:DreameMapVacuumMapManager._request_map": "cdc339cea8155958",
+  "dreame/map.py:DreameMapVacuumMapManager._request_i_map": "34f9403284f71c7d",
+  "dreame/map.py:DreameMapVacuumMapManager._get_object_file_data": "e2b17ec8f5161df7",
+  "dreame/map.py:DreameMapVacuumMapManager.map_version": "a571bce18e5c464d",
+  "dreame/map.py:DreameVacuumMapDecoder.decode_map_partial": "75c727c8d32f8896",
+  "dreame/map.py:DreameVacuumMapDecoder.decode_map_data_from_partial": "a510e394856d820d"
 }

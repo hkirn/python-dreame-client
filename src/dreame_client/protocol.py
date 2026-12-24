@@ -29,6 +29,7 @@ DEFAULT_TENANT = "000000"
 
 LOGIN_PATH = "/dreame-auth/oauth/token"
 DEVICES_PATH = "/dreame-user-iot/iotuserbind/device/listV2"
+FILE_URL_PATH = "/dreame-user-iot/iotfile/getDownloadUrl"
 
 FORM = "application/x-www-form-urlencoded"
 JSON = "application/json"

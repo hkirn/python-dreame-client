@@ -24,6 +24,7 @@ from .errors import (
     RequestError,
     ServerError,
 )
+from .map import VacuumMap, decode_map
 from .models import (
     SUCTION_LEVELS,
     Consumable,
@@ -57,6 +58,12 @@ ROBOT_RETRY_DELAYS = (1.0, 2.0)
 #: Code of the cloud for "device offline". It often comes although the robot is online and
 #: works again seconds later. Whether the robot got the request is unknown.
 ROBOT_UNREACHABLE = 80001
+#: Waiting time (s) before the map is requested again after an answer without a map
+MAP_RETRY_DELAYS = (2.0, 4.0)
+#: Larger map files are refused (bytes)
+MAX_MAP_FILE = 8 * 1024 * 1024
+#: Request for a complete map (FRAME_INFO)
+_MAP_REQUEST = '{"req_type":1,"frame_type":"I","force_type":1}'
 
 
 class DreameCloud:
@@ -97,6 +104,7 @@ class DreameCloud:
         """
         self._username = username
         self._password = password
+        self._region = region
         self._session = session
         self._on_session = on_session
         self._read_timeout = read_timeout
@@ -416,6 +424,111 @@ class DreameCloud:
         """
         return parse_consumables(await self.get_properties(device, consumable_keys()))
 
+    # ---- map -------------------------------------------------------------
+    async def get_map(self, device: Device) -> VacuumMap:
+        """Read the map with rooms, positions and the way of the last cleaning.
+
+        The robot uploads its current map to the cloud for this; it does not move. Changes
+        nothing, so requests are repeated after failures.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Raises:
+            DeviceUnavailableError: The robot did not answer.
+            ServerError: The robot sent no map, also not after repetitions, or it is not usable.
+            DreameError: Any other failure.
+        """
+        text, key = await self._map_source(device)
+        if key is not None:
+            text, key = await self._map_file(device, text), key or None
+        # takes a moment, other tasks have to go on
+        return await asyncio.to_thread(decode_map, text, device.model, key)
+
+    async def _map_source(self, device: Device) -> tuple[str, str | None]:
+        """Ask the robot for its map.
+
+        Args:
+            device: The robot.
+
+        Returns:
+            (packed map, None) or (file name in the cloud, its key or "").
+        """
+        ids = {name: codes.PROPERTY_IDS[name][1] for name in
+               ("MAP_DATA", "FRAME_INFO", "OBJECT_NAME", "OLD_MAP_DATA")}
+        params = protocol.action_params(device.id, *codes.ACTION_IDS["REQUEST_MAP"],
+                                        {ids["FRAME_INFO"]: _MAP_REQUEST})
+        # the robot sometimes answers without a map and has one a moment later
+        for delay in (*MAP_RETRY_DELAYS, None):
+            answer = await self._send(device, "action", params)
+            items = answer.get("out") if isinstance(answer, dict) else None
+            values = {item.get("piid"): item.get("value") for item in items or []
+                      if isinstance(item, dict)}
+            name = values.get(ids["OBJECT_NAME"])
+            if not name and values.get(ids["MAP_DATA"]):
+                return str(values[ids["MAP_DATA"]]), None
+            if not name and values.get(ids["OLD_MAP_DATA"]):
+                kind, _, name = str(values[ids["OLD_MAP_DATA"]]).partition(",")
+                if kind == "0" and name:
+                    return name, None
+            if name:
+                break
+            if delay is not None:
+                await asyncio.sleep(delay)
+        else:
+            key = codes.PROPERTY_IDS["OBJECT_NAME"]
+            name = (await self.get_properties(device, [key])).get(key)
+        if isinstance(name, list):
+            name = name[0] if name else None
+        if not name:
+            code = answer.get("code") if isinstance(answer, dict) else None
+            fields = ", ".join(str(n) for n, value in values.items() if value in ("", None)) or "none"
+            raise ServerError(f"the robot sent no map (code {code}, empty fields: {fields})")
+        name, _, key = str(name).partition(",")
+        return name, key
+
+    async def _map_file(self, device: Device, name: str) -> str:
+        """Download a map file.
+
+        Args:
+            device: Robot it belongs to.
+            name: File name in the cloud (personal data).
+
+        Raises:
+            ServerError: The file is not available.
+            NoConnectionError: No answer.
+        """
+        url = await self._call(protocol.FILE_URL_PATH, {
+            "did": device.id, "model": device.model, "filename": name, "region": self._region})
+        if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+            raise ServerError("the cloud does not offer the map file")
+        for attempt, delay in enumerate((*RETRY_DELAYS, None), 1):
+            start, result = time.monotonic(), "cancelled"
+            try:
+                # the address is signed; no headers of the account to this other server
+                async with self._http.stream("GET", url, timeout=self._read_timeout) as response:
+                    result = f"HTTP {response.status_code}"
+                    if response.status_code == 200:
+                        data = bytearray()
+                        async for part in response.aiter_bytes():
+                            data += part
+                            if len(data) > MAX_MAP_FILE:
+                                raise ServerError("the map file is too large")
+                        return data.decode("ascii", "replace")
+                    if delay is None or response.status_code < 500:
+                        raise ServerError(f"the map file is not available ({result})")
+            except httpx.TransportError as ex:
+                result = type(ex).__name__
+                if delay is None:
+                    # without the text, it could contain the address
+                    raise NoConnectionError(result) from None
+            finally:
+                if self._on_request:
+                    self._on_request(
+                        RequestInfo("map file", time.monotonic() - start, result, attempt))
+            await asyncio.sleep(delay)
+        raise AssertionError("unreachable")
+
     # ---- commands --------------------------------------------------------
     async def start(self, device: Device) -> None:
         """Start cleaning everything or continue a paused cleaning.
@@ -681,7 +794,11 @@ def _name(params: dict[str, Any] | None) -> str:
     """
     if params is None:
         return "list_vacuums"
+    if "data" not in params:
+        return "map address"
     method, data = params["data"]["method"], params["data"]["params"]
+    if method == "action" and (data["siid"], data["aiid"]) == codes.ACTION_IDS["REQUEST_MAP"]:
+        return "request map"
     if method == "action":
         values = "".join(f"={p['value']}" for p in data["in"])
         return f"{method} {data['siid']}.{data['aiid']}{values}"

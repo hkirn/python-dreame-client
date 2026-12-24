@@ -13,6 +13,7 @@ from .errors import (
     RequestError,
     ServerError,
 )
+from .map import FLOOR, OUTSIDE, WALL, Position, Room, Track, VacuumMap
 from .models import (
     CLEANING_MODES,
     MOP_HUMIDITY_LEVELS,
@@ -27,9 +28,10 @@ from .models import (
     mop_humidity_levels,
 )
 
-__version__ = "0.7.1"
+__version__ = "0.8.0"
 
 __all__ = [
+    "FLOOR", "OUTSIDE", "WALL", "Position", "Room", "Track", "VacuumMap",
     "CLEANING_MODES", "MOP_HUMIDITY_LEVELS", "SUCTION_LEVELS", "AuthError", "CommandError", "Consumable", "Device",
     "DeviceUnavailableError", "DreameCloud", "DreameError", "NoConnectionError",
     "NotConfirmedError", "NotSupportedError", "RateLimitedError", "RequestError", "RequestInfo", "ServerError",

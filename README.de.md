@@ -8,6 +8,7 @@ die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle 
 - Login, Geräteliste, Status, Verschleißteile
 - Start, Pause, Stopp, zurück zur Station, Orten
 - Reinigungsmodus und Saugstufe einstellen
+- Karte mit Räumen lesen und als Zeichnung speichern
 - Asynchron, nur eine direkte Abhängigkeit (`httpx`), kein Home Assistant
 - Das Passwort muss nicht gespeichert werden: Die Anmeldung wird über Tokens erneuert
 
@@ -120,6 +121,20 @@ als unklar (Exit-Code 4): Dann erst nach dem Roboter sehen und danach neu versuc
 Während die Station wäscht, trocknet oder entleert und während der Kartierung kein
 `pause` oder `stop` senden. Dafür sind andere Befehle nötig, die noch fehlen.
 
+### dreame-map
+
+```bash
+.venv/bin/dreame-map ~/karte.svg
+```
+
+Speichert die Karte als Zeichnung (SVG), die sich im Webbrowser öffnen lässt: Räume, Wände,
+Station (grün), Roboter (rot) und der Weg der letzten Reinigung (weiß). Der Roboter lädt die
+Karte nur hoch, er fährt nicht. `--user`, `--region`, `--save-login` und `--vacuum` wirken
+wie oben.
+
+Die Datei zeigt den Grundriss deiner Wohnung und ist nur für den eigenen Benutzer lesbar. Eine
+vorhandene Datei wird überschrieben. Nicht an öffentliche Fehlerberichte anhängen.
+
 ### Exit-Codes
 
 | Code | Bedeutung |
@@ -157,6 +172,7 @@ asyncio.run(main())
 | `list_vacuums()` | Liste von `Device` (`id`, `name`, `model`, `firmware`, `online`) |
 | `get_status(device)` | `VacuumStatus`, siehe unten; mit `consumables=False` in der halben Zeit |
 | `get_consumables(device)` | nur die Verschleißteile, sie ändern sich langsam |
+| `get_map(device)` | `VacuumMap`, siehe unten; braucht meist drei Anfragen |
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
 | `start_station_cleaning(device)` | siehe `can_clean_station(device)`; der Roboter muss an der Station stehen |
@@ -189,6 +205,20 @@ Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen 
 | `raw` | `"siid.piid"` → Wert, wie ihn der Roboter sendet |
 
 Alle Namen stehen in [codes.py](src/dreame_client/codes.py).
+
+### VacuumMap
+
+Alle Positionen sind in mm in den Koordinaten des Roboters; y wächst nach oben.
+
+| Feld | Inhalt |
+|---|---|
+| `rooms` | Liste von `Room`: `id`, `name` ("" = keiner), `kind` (z. B. `kitchen`), `number`, `x`, `y` für die Beschriftung, `area` in m² |
+| `robot`, `station` | `Position` mit `x`, `y`, `angle` oder `None` |
+| `tracks` | Weg des Roboters: Liste von `Track` mit `kind` und `points` |
+| `pixels`, `width`, `height` | ein Byte je Bildpunkt: `OUTSIDE`, `FLOOR`, `WALL` oder die `id` eines Raums |
+| `grid_size`, `left`, `top`, `rotation` | Größe eines Bildpunkts, Position des ersten, in der App gewählte Drehung |
+| `size`, `place(x, y)`, `rows()` | Größe der Zeichnung, Position darin, Zeilen der Bildpunkte; mit Drehung |
+| `png(palette)`, `svg()` | Zeichnung mit eigenen Farben oder vollständig |
 
 ### Anmeldung behalten
 
@@ -246,6 +276,7 @@ Alle Fehler sind Unterklassen von `DreameError`.
   lesbar nur für den eigenen Benutzer (Modus 0600), aber **nicht verschlüsselt**.
   Wer die Datei hat, kann den Roboter steuern. `--forget-login` löscht die Datei,
   beendet aber nicht die Sitzung auf dem Server.
+- Eine Karte ist der Grundriss der Wohnung. Die Bibliothek speichert und protokolliert sie nicht.
 - `Device.id`, die Tokens und `raw` gehören nicht in öffentliche Fehlerberichte.
 
 ## Bekannte Grenzen
@@ -265,8 +296,13 @@ Alle Fehler sind Unterklassen von `DreameError`.
   ausprobiert.
 - Der getestete Roboter meldet keinen Wert für die Wischpads.
 - Wie lange eine gespeicherte Anmeldung ohne Nutzung gültig bleibt, ist unbekannt.
+- Die Karte des echten Roboters wurde mit der App verglichen, auch während einer Reinigung:
+  Form, Räume, Positionen und Weg stimmen. Gedrehte Karten und andere Formate wurden nur mit
+  dem Originalcode verglichen. Manchmal antwortet der Roboter ohne Karte; die Anfrage wird dann
+  zweimal wiederholt. Teppiche, Sperrzonen, Möbel und Hindernisse werden nicht
+  ausgewertet.
 - Noch nicht enthalten: einzelne Räume reinigen, andere Einstellungen,
-  Live-Updates, Karte, Reinigungsverlauf.
+  Live-Updates, Reinigungsverlauf.
 
 ## Entwicklung
 
@@ -285,7 +321,8 @@ ohne das Submodul übersprungen.
 | `src/dreame_client/protocol.py` | Anfrageformat: Header, Signatur |
 | `src/dreame_client/models.py` | Datenklassen, Umwandlung der Rohwerte |
 | `src/dreame_client/codes.py` | Namen und IDs, **generiert** |
-| `src/dreame_client/cli.py` | `dreame-status`, `dreame-control` |
+| `src/dreame_client/map.py` | Auswertung und Zeichnung der Karte |
+| `src/dreame_client/cli.py` | `dreame-status`, `dreame-control`, `dreame-map` |
 | `tools/sync_upstream.py` | übernimmt Änderungen des Originals |
 | `third_party/dreame-vacuum` | Originalprojekt (Submodul), wird nie verändert |
 | `poc/login_test.py` | erster Machbarkeitstest, unabhängig von der Bibliothek |

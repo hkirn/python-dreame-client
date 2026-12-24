@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 – 2026-12-24
+
+- `get_map(device)` reads the map: rooms with names and sizes, walls, robot, station and the
+  way of the last cleaning; `VacuumMap.svg()` and `png()` draw it
+- `dreame-map FILE` saves the map as a drawing
+- Decryption of the maps in plain Python, no new dependency
+
 ## 0.7.1 – 2026-12-24
 
 - `continue_washing(device)` and `dreame-control continue-washing`: go on after the station was

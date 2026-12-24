@@ -8,6 +8,7 @@ are registered in the **Dreamehome** app: read the status and send basic command
 - Login, device list, status, wearing parts
 - Start, pause, stop, return to the station, locate
 - Set the cleaning mode and the suction level
+- Read the map with rooms and save it as a drawing
 - Asynchronous, only one direct dependency (`httpx`), no Home Assistant
 - The password does not have to be stored: the login is renewed with tokens
 
@@ -119,6 +120,19 @@ is reported as unclear (exit code 4): check the robot before you try again.
 Do not send `pause` or `stop` while the station washes, dries or drains or while
 the robot maps the home. These cases need other commands that are not implemented.
 
+### dreame-map
+
+```bash
+.venv/bin/dreame-map ~/map.svg
+```
+
+Saves the map as a drawing (SVG) that opens in a web browser: rooms, walls, station (green),
+robot (red) and the way of the last cleaning (white). The robot only uploads the map, it does
+not move. The options `--user`, `--region`, `--save-login` and `--vacuum` work as above.
+
+The file shows the floor plan of your home and is readable for your own user only. An existing
+file is overwritten. Do not add it to public bug reports.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -156,6 +170,7 @@ asyncio.run(main())
 | `list_vacuums()` | list of `Device` (`id`, `name`, `model`, `firmware`, `online`) |
 | `get_status(device)` | `VacuumStatus`, see below; with `consumables=False` in half the time |
 | `get_consumables(device)` | only the consumables, they change slowly |
+| `get_map(device)` | `VacuumMap`, see below; usually takes three requests |
 | `get_properties(device, keys)` | raw values for `(siid, piid)` pairs |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | commands |
 | `start_station_cleaning(device)` | see `can_clean_station(device)`; the robot has to be at its station |
@@ -188,6 +203,20 @@ A value the robot did not report is `None`. Unknown numbers appear as
 | `raw` | `"siid.piid"` → value as sent by the robot |
 
 All names are listed in [codes.py](src/dreame_client/codes.py).
+
+### VacuumMap
+
+All positions are in mm in the coordinates of the robot; y grows upwards.
+
+| Field | Content |
+|---|---|
+| `rooms` | list of `Room`: `id`, `name` ("" = none), `kind` (e.g. `kitchen`), `number`, `x`, `y` for a label, `area` in m² |
+| `robot`, `station` | `Position` with `x`, `y`, `angle` or `None` |
+| `tracks` | way of the robot: list of `Track` with `kind` and `points` |
+| `pixels`, `width`, `height` | one byte per pixel: `OUTSIDE`, `FLOOR`, `WALL` or the id of a room |
+| `grid_size`, `left`, `top`, `rotation` | size of a pixel, position of the first one, rotation chosen in the app |
+| `size`, `place(x, y)`, `rows()` | size of the drawing, position in it, rows of pixels; with rotation |
+| `png(palette)`, `svg()` | drawing with own colors or complete |
 
 ### Keeping the login
 
@@ -244,6 +273,7 @@ Every error is a subclass of `DreameError`.
   readable only for your user (mode 0600) but **not encrypted**. Whoever has the
   file can control the robot. `--forget-login` deletes the file; it does not end
   the session on the server.
+- A map is the floor plan of your home. The library neither saves nor logs it.
 - `Device.id`, the tokens and `raw` do not belong in public bug reports.
 
 ## Known limits
@@ -261,7 +291,10 @@ Every error is a subclass of `DreameError`.
   `clear-warning` follows the original code and was not tried yet.
 - The tested robot reports no value for the mop pads.
 - It is not known how long a saved login stays valid without being used.
-- Not implemented: cleaning single rooms, other settings, live updates, map,
+- The map of the real robot was compared with the app, also during a cleaning: shape, rooms,
+  positions and way fit. Rotated maps and other formats were only compared with the original
+  code. Sometimes the robot answers without a map; the request is then repeated twice. Carpets, no-go zones, furniture and obstacles are not decoded.
+- Not implemented: cleaning single rooms, other settings, live updates,
   cleaning history.
 
 ## Development
@@ -281,7 +314,8 @@ original are skipped without the submodule.
 | `src/dreame_client/protocol.py` | request format: headers, signature |
 | `src/dreame_client/models.py` | data classes, conversion of the raw values |
 | `src/dreame_client/codes.py` | names and ids, **generated** |
-| `src/dreame_client/cli.py` | `dreame-status`, `dreame-control` |
+| `src/dreame_client/map.py` | decoding and drawing of the map |
+| `src/dreame_client/cli.py` | `dreame-status`, `dreame-control`, `dreame-map` |
 | `tools/sync_upstream.py` | takes over changes of the original |
 | `third_party/dreame-vacuum` | original project (submodule), never modified |
 | `poc/login_test.py` | first feasibility test, independent of the library |

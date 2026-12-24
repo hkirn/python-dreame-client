@@ -1,4 +1,4 @@
-"""Commands ``dreame-status`` (read-only) and ``dreame-control`` (sends commands)."""
+"""Commands ``dreame-status``, ``dreame-map`` (read-only) and ``dreame-control``."""
 
 from __future__ import annotations
 
@@ -224,13 +224,9 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
         Exit code: 0 = the robot accepted it, 1 = it accepted a setting but reports
         another value or nothing was sent, 3 = no unambiguous robot.
     """
-    devices = await cloud.list_vacuums()
-    found = [d for d in devices if args.vacuum in (None, d.name)]
-    if len(found) != 1:
-        names = ", ".join(d.name for d in devices) or "none"
-        print(f"Choose one robot with --vacuum NAME. Available: {names}", file=sys.stderr)
+    device = await _choose(cloud, args.vacuum)
+    if device is None:
         return 3
-    device = found[0]
     setting = SETTINGS.get(args.command)
     if setting:
         await getattr(cloud, setting[0])(device, args.value)
@@ -260,6 +256,59 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
                 print("The robot does not report the new value.", file=sys.stderr)
                 return 1
     return 0
+
+
+async def _map(cloud: DreameCloud, args: argparse.Namespace) -> int:
+    """Read the map of one robot and save it as a drawing.
+
+    Args:
+        cloud: Client.
+        args: Command line options.
+
+    Returns:
+        Exit code: 0 = saved, 1 = the file cannot be written, 3 = no unambiguous robot.
+    """
+    device = await _choose(cloud, args.vacuum)
+    if device is None:
+        return 3
+    result = await cloud.get_map(device)
+    path = pathlib.Path(args.file).expanduser()
+    try:
+        # a floor plan is personal: readable for the user only
+        path.touch(mode=0o600)
+        path.chmod(0o600)
+        path.write_text(result.svg(), encoding="utf-8")
+    except OSError as ex:
+        print(f"Cannot write the map: {ex}", file=sys.stderr)
+        return 1
+    print(f"Map: {result.width} x {result.height} pixels of {result.grid_size} mm, "
+          f"rotation {result.rotation}, {len(result.tracks)} tracks, "
+          f"robot {'shown' if result.robot else 'unknown'}, "
+          f"station {'shown' if result.station else 'unknown'}")
+    for room in result.rooms:
+        name = room.name or f"{room.kind.replace('_', ' ')} {room.number}"
+        print(f"  {room.id:3} {name:24} {room.area:5.1f} m²")
+    print(f"Saved as {path} - it shows the floor plan of your home, share it with care.")
+    return 0
+
+
+async def _choose(cloud: DreameCloud, name: str | None) -> Device | None:
+    """Find the robot that is meant.
+
+    Args:
+        cloud: Client.
+        name: Option --vacuum or None.
+
+    Returns:
+        None if it is not unambiguous; the message was printed.
+    """
+    devices = await cloud.list_vacuums()
+    found = [d for d in devices if name in (None, d.name)]
+    if len(found) == 1:
+        return found[0]
+    names = ", ".join(d.name for d in devices) or "none"
+    print(f"Choose one robot with --vacuum NAME. Available: {names}", file=sys.stderr)
+    return None
 
 
 def _parser(prog: str, description: str) -> argparse.ArgumentParser:
@@ -358,6 +407,22 @@ def main(argv: list[str] | None = None) -> int:
         print("The saved login was deleted.")
         return 0
     return _execute(args, _status)
+
+
+def map_main(argv: list[str] | None = None) -> int:
+    """Run ``dreame-map``.
+
+    Args:
+        argv: Arguments without the program name, None = from the command line.
+
+    Returns:
+        Exit code, see :func:`_execute` and :func:`_map`.
+    """
+    parser = _parser("dreame-map", "Save the map of a Dreame robot vacuum as a drawing (SVG). "
+                                   "The robot does not move.")
+    parser.add_argument("file", help="file to write, e.g. ~/map.svg; opens in a web browser")
+    parser.add_argument("--vacuum", metavar="NAME", help="name of the robot if there are several")
+    return _execute(parser.parse_args(argv), _map)
 
 
 def control_main(argv: list[str] | None = None) -> int:
