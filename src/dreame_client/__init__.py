@@ -18,16 +18,17 @@ from .models import (
     SUCTION_LEVELS,
     Consumable,
     Device,
+    RequestInfo,
     Session,
     VacuumStatus,
     cleaning_modes,
 )
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "CLEANING_MODES", "SUCTION_LEVELS", "AuthError", "CommandError", "Consumable", "Device",
     "DeviceUnavailableError", "DreameCloud", "DreameError", "NoConnectionError",
-    "NotConfirmedError", "NotSupportedError", "RateLimitedError", "RequestError", "ServerError",
+    "NotConfirmedError", "NotSupportedError", "RateLimitedError", "RequestError", "RequestInfo", "ServerError",
     "Session", "VacuumStatus", "cleaning_modes",
 ]

@@ -45,6 +45,24 @@ SUCTION_LEVELS = tuple(codes.SUCTION_LEVELS.values())
 
 
 @dataclass(frozen=True)
+class RequestInfo:
+    """What happened to one request; contains no personal data and no secrets.
+
+    Attributes:
+        name: What was requested, e.g. "login", "get_properties" or "action 2.1".
+        seconds: Time until the answer or the failure.
+        result: E.g. "HTTP 200, code 0", "HTTP 200, code 0, robot code 0",
+            "HTTP 200, code 0, no answer of the robot" or "ReadTimeout".
+        attempt: 1 = first attempt, higher = repetition after a temporary failure.
+    """
+
+    name: str
+    seconds: float
+    result: str
+    attempt: int
+
+
+@dataclass(frozen=True)
 class Session:
     """Tokens of a login. Contains secrets: store it readable for the user only.
 

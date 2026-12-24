@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 – 2026-12-24
+
+- `on_request` reports duration and result of every request, e.g. for a log
+- Requests that only read are given up after 8 s instead of 15 s (`read_timeout`)
+
 ## 0.4.0 – 2026-12-24
 
 - Cleaning modes, renumbered and meaningless warnings for all models of the original

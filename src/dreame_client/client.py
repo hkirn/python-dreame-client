@@ -26,6 +26,7 @@ from .errors import (
 from .models import (
     SUCTION_LEVELS,
     Device,
+    RequestInfo,
     Session,
     VacuumStatus,
     cleaning_mode_value,
@@ -60,6 +61,8 @@ class DreameCloud:
         session: Session | None = None,
         on_session: Callable[[Session], None] | None = None,
         timeout: float = 15.0,
+        read_timeout: float = 8.0,
+        on_request: Callable[[RequestInfo], None] | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         """Create the client; does not connect yet.
@@ -72,12 +75,18 @@ class DreameCloud:
             on_session: Called with every new session. Save it there if at all:
                 a renewal may invalidate the previous tokens.
             timeout: Limit in s for connecting and for each answer.
+            read_timeout: The same for requests that only read and are repeated after a
+                failure. Logins and commands use ``timeout``: it would be unclear
+                whether they worked.
+            on_request: Called after every request, e.g. to write a log.
             transport: Replacement for the network, for tests.
         """
         self._username = username
         self._password = password
         self._session = session
         self._on_session = on_session
+        self._read_timeout = read_timeout
+        self._on_request = on_request
         self._visitor = secrets.token_hex(16)
         self._request_id = random.randint(1, 100)
         self._auth_lock = asyncio.Lock()
@@ -161,7 +170,7 @@ class DreameCloud:
             AuthError: The server refused the login data.
             ServerError: The answer is not usable.
         """
-        response = await self._post(protocol.LOGIN_PATH, body, protocol.FORM, None)
+        response = await self._post("login", protocol.LOGIN_PATH, body, protocol.FORM, None)
         if response.status_code in (400, 401, 403):
             raise AuthError(f"login refused (HTTP {response.status_code}): {response.text[:200]}")
         data = _json(response)
@@ -184,12 +193,13 @@ class DreameCloud:
 
     # ---- requests --------------------------------------------------------
     async def _post(
-        self, path: str, body: str | None, content_type: str, session: Session | None,
-        repeat: bool = True,
+        self, name: str, path: str, body: str | None, content_type: str,
+        session: Session | None, repeat: bool = True,
     ) -> httpx.Response:
         """Send a request.
 
         Args:
+            name: What it does, for RequestInfo.
             path: Path starting with "/".
             body: Body or None.
             content_type: protocol.FORM or protocol.JSON.
@@ -205,10 +215,18 @@ class DreameCloud:
             RateLimitedError: HTTP 429.
         """
         headers = protocol.headers(self._username, self._visitor, session, content_type)
-        for delay in (*(RETRY_DELAYS if repeat else ()), None):
+        reading = repeat and session is not None
+        timeout = self._read_timeout if reading else httpx.USE_CLIENT_DEFAULT
+        delays = (*(RETRY_DELAYS if repeat else ()), None)
+        for attempt, delay in enumerate(delays, 1):
+            start = time.monotonic()
+            result = "cancelled"
             try:
-                response = await self._http.post(path, content=body, headers=headers)
+                response = await self._http.post(path, content=body, headers=headers,
+                                                 timeout=timeout)
+                result = _summary(response)
             except httpx.TransportError as ex:
+                result = type(ex).__name__
                 if delay is None:
                     raise NoConnectionError(f"{type(ex).__name__}: {ex}") from ex
             else:
@@ -216,6 +234,10 @@ class DreameCloud:
                     raise RateLimitedError("too many requests (HTTP 429)")
                 if response.status_code not in (502, 503, 504) or delay is None:
                     return response
+            finally:
+                if self._on_request:
+                    self._on_request(
+                        RequestInfo(name, time.monotonic() - start, result, attempt))
             await asyncio.sleep(delay)
         raise AssertionError("unreachable")
 
@@ -244,7 +266,7 @@ class DreameCloud:
             if params is not None:
                 signed = protocol.sign(params, int(time.time() * 1000))
                 body = json.dumps(signed, separators=(",", ":"))
-            response = await self._post(path, body, protocol.JSON, session, repeat)
+            response = await self._post(_name(params), path, body, protocol.JSON, session, repeat)
             if response.status_code != 401:
                 break
             if attempt == 2:
@@ -532,6 +554,55 @@ class DreameCloud:
         if result["code"] != 0:
             raise CommandError(f"the robot refused the command (code {result['code']})",
                                result["code"])
+
+
+def _name(params: dict[str, Any] | None) -> str:
+    """Describe a request for RequestInfo.
+
+    Args:
+        params: Parameters of :meth:`DreameCloud._call`.
+
+    Returns:
+        Method and what it changes, e.g. "set_properties 4.4=1"; no device id.
+    """
+    if params is None:
+        return "list_vacuums"
+    method, data = params["data"]["method"], params["data"]["params"]
+    if method == "action":
+        return f"{method} {data['siid']}.{data['aiid']}"
+    if method == "set_properties":
+        return " ".join([method, *(f"{p['siid']}.{p['piid']}={p['value']}" for p in data)])
+    return method
+
+
+def _summary(response: httpx.Response) -> str:
+    """Describe an answer for RequestInfo, without texts of the server.
+
+    Args:
+        response: Answer of the server.
+
+    Returns:
+        HTTP status and, if present, the codes of cloud and robot.
+    """
+    parts = [f"HTTP {response.status_code}"]
+    try:
+        answer = response.json()
+    except ValueError:
+        return parts[0]
+    if not isinstance(answer, dict):
+        return parts[0]
+    if isinstance(answer.get("code"), int):
+        parts.append(f"code {answer['code']}")
+    if response.request.url.path.endswith("/sendCommand"):
+        data = answer.get("data")
+        result = data.get("result") if isinstance(data, dict) else None
+        if result is None:
+            parts.append("no answer of the robot")
+        elif isinstance(result, dict):
+            parts.append(f"robot code {result.get('code')}")
+        elif isinstance(result, list) and len(result) == 1 and isinstance(result[0], dict):
+            parts.append(f"robot code {result[0].get('code')}")
+    return ", ".join(parts)
 
 
 def _json(response: httpx.Response) -> dict[str, Any]:

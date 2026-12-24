@@ -204,6 +204,14 @@ async def main():
 asyncio.run(main())
 ```
 
+### Anfragen beobachten
+
+`on_request` wird nach jedem Versuch mit einer `RequestInfo` aufgerufen (`name`, `seconds`,
+`result`, `attempt`), z. B. `set_properties 4.4=1`, `0.41`, `HTTP 200, code 0, robot code 0`,
+`1`. Darin stehen keine persönlichen Daten. Anfragen, die nur lesen, werden nach
+`read_timeout` (8 s) abgebrochen und bis zu zweimal wiederholt; Anmeldung und Befehle haben
+`timeout` (15 s).
+
 ### Fehler
 
 Alle Fehler sind Unterklassen von `DreameError`.

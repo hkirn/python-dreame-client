@@ -19,6 +19,7 @@ from dreame_client import (
     NotSupportedError,
     RateLimitedError,
     RequestError,
+    ServerError,
     Session,
 )
 
@@ -296,6 +297,49 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(error):
                 await cloud.set_cleaning_mode(device, "mopping")
             self.assertEqual(len(self.server.changes), 1)
+
+    async def test_request_info(self):
+        """Every attempt is reported, without personal data."""
+        infos = []
+        cloud = self.cloud(on_request=infos.append)
+        self.server.failures = [httpx.ReadTimeout("a@example.org")]
+        device = (await cloud.list_vacuums())[0]
+        await cloud.set_suction(device, "strong")
+        await cloud.locate(device)
+        self.server.command = httpx.Response(200, json={"code": 0, "data": None})
+        with self.assertRaises(DeviceUnavailableError):
+            await cloud.get_status(device)
+        self.server.failures = [httpx.Response(503, text="secret")] * 3
+        with self.assertRaises(ServerError):
+            await cloud.list_vacuums()
+        silent = "HTTP 200, code 0, no answer of the robot"
+        done = "HTTP 200, code 0, robot code 0"
+        self.assertEqual([(i.name, i.result, i.attempt) for i in infos], [
+            ("login", "ReadTimeout", 1), ("login", "HTTP 200", 2),
+            ("list_vacuums", "HTTP 200, code 0", 1),
+            ("get_properties", done, 1),
+            ('set_properties 4.50={"k":"SuctionMax","v":0}', done, 1),
+            ("set_properties 4.4=2", done, 1), ("action 7.1", done, 1),
+            ("get_properties", silent, 1), ("get_properties", silent, 1),
+            *(("list_vacuums", "HTTP 503", n) for n in (1, 2, 3))])
+        self.assertTrue(all(i.seconds >= 0 for i in infos))
+
+    async def test_timeouts(self):
+        """Only reading is given up early; logins and changes get more time."""
+        limits = []
+
+        def server(request):
+            """Remember the limit."""
+            limits.append(request.extensions["timeout"]["read"])
+            return self.server(request)
+
+        cloud = DreameCloud("a@example.org", "pw", timeout=20, read_timeout=5,
+                            transport=httpx.MockTransport(server))
+        self.addAsyncCleanup(cloud.close)
+        device = (await cloud.list_vacuums())[0]
+        await cloud.set_cleaning_mode(device, "mopping")
+        await cloud.locate(device)
+        self.assertEqual(limits, [20, 5, 5, 20, 20])
 
 
 if __name__ == "__main__":

@@ -203,6 +203,13 @@ async def main():
 asyncio.run(main())
 ```
 
+### Watching the requests
+
+`on_request` is called after every attempt with a `RequestInfo` (`name`, `seconds`,
+`result`, `attempt`), e.g. `set_properties 4.4=1`, `0.41`, `HTTP 200, code 0, robot code 0`,
+`1`. It contains no personal data. Requests that only read are given up after
+`read_timeout` (8 s) and repeated up to twice; logins and commands have `timeout` (15 s).
+
 ### Errors
 
 Every error is a subclass of `DreameError`.
