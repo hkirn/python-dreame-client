@@ -5,6 +5,17 @@
 Unofficial Python library and command line tools for Dreame robot vacuums that
 are registered in the **Dreamehome** app: read the status and send basic commands.
 
+**Based on [dreame-vacuum](https://github.com/Tasshack/dreame-vacuum) by Tasshack**, the
+integration for Home Assistant. The knowledge about the protocol, the ids, value names, model data
+and the format of the maps come from there. This library is a smaller, independent client for use
+without Home Assistant. It is not made or supported by Tasshack, so please report problems with it
+[here](#reporting-problems).
+
+**Made mainly for [Cleanfish](https://github.com/hkirn/cleanfish)**, an unofficial app for phones
+with Sailfish OS. It shows the status and the map of the robot, starts and stops cleanings and
+sets mode, suction and mop humidity. What the app needs decides which functions are added here,
+but the library does not depend on it and works in any Python program.
+
 - Login, device list, status, wearing parts
 - Start, pause, stop, return to the station, locate
 - Set the cleaning mode and the suction level

@@ -5,6 +5,18 @@
 Inoffizielle Python-Bibliothek mit Kommandozeilenprogrammen für Dreame-Saugroboter,
 die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle senden.
 
+**Basiert auf [dreame-vacuum](https://github.com/Tasshack/dreame-vacuum) von Tasshack**, der
+Integration für Home Assistant. Von dort stammen das Wissen über das Protokoll, die IDs,
+Wertenamen, Modelldaten und das Format der Karten. Diese Bibliothek ist ein kleinerer,
+eigenständiger Client für die Nutzung ohne Home Assistant. Tasshack hat sie weder gemacht noch
+betreut sie, melde Probleme damit deshalb bitte [hier](#probleme-melden).
+
+**Entstanden vor allem für [Cleanfish](https://github.com/hkirn/cleanfish)**, eine inoffizielle App
+für Telefone mit Sailfish OS. Sie zeigt Status und Karte des Roboters, startet und stoppt
+Reinigungen und stellt Modus, Saugstufe und Wischfeuchte ein. Welche Funktionen hier dazukommen,
+richtet sich nach dem Bedarf der App. Die Bibliothek hängt aber nicht von ihr ab und läuft in
+jedem Python-Programm.
+
 - Login, Geräteliste, Status, Verschleißteile
 - Start, Pause, Stopp, zurück zur Station, Orten
 - Reinigungsmodus und Saugstufe einstellen
