@@ -26,6 +26,10 @@ die in der App **Dreamehome** angemeldet sind: Status abfragen und Grundbefehle 
 Der Roboter wird immer über die Dreame-Cloud angesprochen, einen lokalen Zugriff
 gibt es nicht. Die Dreamehome-App blieb neben dieser Bibliothek angemeldet.
 
+**Richte den Roboter zuerst in der Dreamehome-App ein:** Verbinde ihn dort mit dem WLAN und füge
+ihn deinem Konto hinzu. Diese Bibliothek kann das nicht, sie findet nur Roboter, die schon im
+Konto sind.
+
 ## Installation
 
 Python 3.11 oder neuer (bisher mit 3.14 ausgeführt, für 3.11 wurde nur die Syntax geprüft).
@@ -304,6 +308,16 @@ Alle Fehler sind Unterklassen von `DreameError`.
 - Noch nicht enthalten: einzelne Räume reinigen, andere Einstellungen,
   Live-Updates, Reinigungsverlauf.
 
+## Probleme melden
+
+Bitte lege ein [Issue](https://github.com/hkirn/python-dreame-client/issues) an und nenne die
+Version der Bibliothek, Modell und Firmware des Roboters (erste Zeile von `dreame-status`, ohne
+seinen Namen), die Region, den Befehl und die Fehlermeldung. Auch Rückmeldungen zu anderen
+Modellen, die funktionieren, helfen.
+
+**Veröffentliche keine** Passwörter, Tokens, `Device.id`, `raw` und auch keine Karte: Sie ist der
+Grundriss deiner Wohnung.
+
 ## Entwicklung
 
 ```bash
@@ -325,7 +339,6 @@ ohne das Submodul übersprungen.
 | `src/dreame_client/cli.py` | `dreame-status`, `dreame-control`, `dreame-map` |
 | `tools/sync_upstream.py` | übernimmt Änderungen des Originals |
 | `third_party/dreame-vacuum` | Originalprojekt (Submodul), wird nie verändert |
-| `poc/login_test.py` | erster Machbarkeitstest, unabhängig von der Bibliothek |
 
 ### Änderungen des Originals übernehmen
 
@@ -343,6 +356,11 @@ python3 tools/sync_upstream.py
   Hand vergleichen, danach das Skript mit `--reviewed` aufrufen.
 
 Änderungen von Dreame selbst zeigen sich erst bei einer echten Anfrage.
+
+## Entstehung
+
+Den Code hat überwiegend Claude geschrieben, ein KI-Modell von Anthropic, auf Grundlage des
+Originalprojekts. Der Entwickler hat ihn mit einem echten Roboter getestet.
 
 ## Lizenz und Dank
 

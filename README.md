@@ -26,6 +26,9 @@ are registered in the **Dreamehome** app: read the status and send basic command
 The robot is always reached through the Dreame cloud; there is no local access.
 The Dreamehome app stayed logged in when it was used next to this library.
 
+**Set up the robot in the Dreamehome app first:** connect it to the Wi-Fi and add it to your
+account there. This library cannot do that, it only finds robots that are already in the account.
+
 ## Installation
 
 Python 3.11 or newer (run with 3.14 so far; for 3.11 only the syntax was checked).
@@ -297,6 +300,16 @@ Every error is a subclass of `DreameError`.
 - Not implemented: cleaning single rooms, other settings, live updates,
   cleaning history.
 
+## Reporting problems
+
+Please open an [issue](https://github.com/hkirn/python-dreame-client/issues) with the version of
+the library, the model and firmware of the robot (first line of `dreame-status`, without its
+name), the region, the command and the error message. Reports about other models that work are
+useful too.
+
+**Do not publish** passwords, tokens, `Device.id`, `raw` or a map: it is the floor plan of your
+home.
+
 ## Development
 
 ```bash
@@ -318,7 +331,6 @@ original are skipped without the submodule.
 | `src/dreame_client/cli.py` | `dreame-status`, `dreame-control`, `dreame-map` |
 | `tools/sync_upstream.py` | takes over changes of the original |
 | `third_party/dreame-vacuum` | original project (submodule), never modified |
-| `poc/login_test.py` | first feasibility test, independent of the library |
 
 ### Taking over changes of the original
 
@@ -336,6 +348,11 @@ python3 tools/sync_upstream.py
   hand, then run it with `--reviewed`.
 
 Changes made by Dreame itself only show up in a real request.
+
+## How it was made
+
+The code was mostly written by Claude, an AI model by Anthropic, on the basis of the original
+project. The developer tested it with a real robot.
 
 ## License and credits
 
