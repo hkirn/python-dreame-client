@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0 – 2026-12-29
+
+- Mop washing: `VacuumStatus.mop_wash_kind` and `mop_wash_interval`,
+  `set_mop_washing(device, kind, interval)`, `mop_wash_limits()`
+- Station: `get_station_tasks(device)` and `start_station_task(device, task)` for emptying the
+  dust box and washing or drying the mops; `wait_for_station_task(device, task)` tells whether
+  the robot reports that it has begun
+- `reset_consumable(device, name)` sets the counter of a wearing part back
+- History: `get_history(device)` and `get_cleaning_map(device, cleaning)`; new field `Device.owner`
+- `dreame-history`; `dreame-control`: `mop-washing`, `reset`, `empty-dust-box`, `wash-mops`,
+  `dry-mops`, `stop-drying`
+
 ## 0.8.0 – 2026-12-24
 
 - `get_map(device)` reads the map: rooms with names and sizes, walls, robot, station and the

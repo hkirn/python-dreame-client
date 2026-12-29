@@ -248,6 +248,85 @@ STATION_STATES = {
     7: "returning_for_dry_mop",
 }
 
+MOP_WASH_KINDS = {
+    1: "by_area",
+    2: "by_time",
+    3: "by_room",
+    4: "intelligent",
+}
+
+ACTIVITIES = {
+    0: "idle",
+    1: "paused",
+    2: "cleaning",
+    3: "back_home",
+    4: "partial_cleaning",
+    5: "follow_wall",
+    6: "charging",
+    7: "ota",
+    8: "fct",
+    9: "wifi_set",
+    10: "power_off",
+    11: "factory",
+    12: "error",
+    13: "remote_control",
+    14: "sleeping",
+    15: "self_repair",
+    16: "factory_funcion_test",
+    17: "standby",
+    18: "segment_cleaning",
+    19: "zone_cleaning",
+    20: "spot_cleaning",
+    21: "fast_mapping",
+    22: "cruising_path",
+    23: "cruising_point",
+    24: "summon_clean",
+    25: "shortcut",
+    26: "person_follow",
+    27: "pet_guarding",
+    28: "auto_arrangement",
+    29: "smart_arrangement",
+    30: "zoned_arrangement",
+    1501: "water_check",
+}
+
+CLEANING_RESULTS = {
+    0: "interrupted",
+    1: "completed",
+    2: "manually_ended",
+    3: "failed",
+}
+
+INTERRUPT_REASONS = {
+    0: "task_completed",
+    11: "robot_lifted",
+    12: "robot_fallen",
+    13: "cliff_sensor_error",
+    14: "mop_pad_removed",
+    15: "mop_pad_fallen_off",
+    16: "mop_pad_stuck",
+    17: "mop_pad_fallen_off_by_table",
+    18: "mop_pad_fallen_off_by_obstacle",
+    19: "mop_pad_abnormally_removed",
+    20: "mop_pad_fallen_off_crossing_obstacle",
+    21: "brush_entangled_by_obstacle",
+    22: "brush_entangled_by_carpet",
+    23: "brush_entangled_by_object",
+    24: "laser_distance_sensor_error",
+    25: "robot_is_stuck_on_step",
+    26: "robot_is_stuck_on_obstacle",
+    27: "base_station_powered_off",
+    101: "abnormal_docking",
+    102: "cannot_find_base_station",
+}
+
+CLEANUP_METHODS = {
+    0: "default_mode",
+    1: "customized_cleaning",
+    2: "cleangenius",
+    3: "water_stain_cleaning",
+}
+
 #: numbers from ERRORS that are only warnings
 WARNINGS = frozenset([9, 10, 20, 47, 51, 56, 68, 70, 71, 72, 82, 85, 107, 114, 117, 121,
     122, 123, 129, 213, 214])
@@ -282,6 +361,15 @@ PROPERTY_IDS = {
     "FRAME_INFO": (6, 2),
     "OBJECT_NAME": (6, 3),
     "OLD_MAP_DATA": (6, 13),
+    "STATUS": (4, 1),
+    "TASK_STATUS": (4, 7),
+    "WATER_TANK": (4, 6),
+    "DUST_COLLECTION": (15, 3),
+    "AUTO_EMPTY_STATUS": (15, 5),
+    "CLEANING_START_TIME": (4, 8),
+    "CLEAN_LOG_FILE_NAME": (4, 9),
+    "CLEAN_LOG_STATUS": (4, 13),
+    "MAP_NAME": (4, 43),
 }
 
 #: setting -> key inside the property AUTO_SWITCH_SETTINGS
@@ -301,6 +389,12 @@ ACTION_IDS = {
     "START_WASHING": (4, 4),
     "CLEAR_WARNING": (4, 3),
     "REQUEST_MAP": (6, 1),
+    "START_AUTO_EMPTY": (15, 1),
+    "RESET_MAIN_BRUSH": (9, 1),
+    "RESET_SIDE_BRUSH": (10, 1),
+    "RESET_FILTER": (11, 1),
+    "RESET_SENSOR": (16, 1),
+    "RESET_MOP_PAD": (18, 1),
 }
 
 #: feature -> models that have it, without the prefix "dreame.vacuum."
@@ -521,6 +615,169 @@ MODEL_FEATURES = {
         r502mn r502mt r502va r5089b r5089u r5090a r5104h r510c r510c1 r512g r512mf r5189j
         r5189u r520c r520c1 r6001a r6011 r6012 r6015a r6017b r6017q r6101h r6111 r6112
         r6117j r9515a r9515e
+    """.split()),
+    "AUTO_EMPTYING": frozenset("""
+        c102cn c102gl d103cn d110ch p2028 p2028a p2114a p2114o p2150a p2150b r2205 r2209
+        r2210 r2212 r2215 r2228 r2228d r2228o r2228z r2233 r2235 r2235a r2240 r2246 r2247
+        r2253 r2253b r2253c r2253d r2253m r2253t r2253u r2253w r2254 r2257o r2263 r2273
+        r2273a r2310 r2310a r2310b r2310d r2310e r2310f r2310g r2313 r2316 r2316p r2322
+        r2332 r2338 r2338a r2338h r2345a r2345h r2350 r2355 r2360 r2360w r2361a r2363 r2363a
+        r2363n r2364 r23646 r2364a r2367 r2375 r2377 r2383 r2383a r2383k r2385 r2385a r2394a
+        r2394f r2394j r2394k r2394l r2394s r2394u r2398 r2401 r2401a r2401h r2401u r2412
+        r2416 r24162 r2416a r2416c r2416f r2416h r2416n r2421 r2423 r2423a r2424 r2426 r2427
+        r2427a r2427c r2427r r2430 r2430a r2430u r2430v r2432 r2432b r2435 r2437 r2440 r2441
+        r2443 r24495 r2449a r2449b r2449k r2450m r2455 r2458a r2458h r2459a r2459h r2459k
+        r2459r r2462 r2462a r2463r r2465a r2465b r2465h r2467 r2469a r2469x r2473 r2473s
+        r2475a r2475h r2475r r2475t r2478r r2478v r2483 r2485 r2487 r2488 r2489 r24896
+        r24898 r2489a r2489b r2489c r2489d r2489e r2489f r2489h r2489j r2489k r2489l r2489p
+        r2489q r2489s r2489t r2489u r2489z r2491 r24916 r2491a r2492a r2492b r2492j r2493
+        r2495 r2501 r2501l r2501p r2502 r2504 r2505 r2505z r2507 r2508 r2513 r25135 r2513a
+        r2513f r2513h r2513k r2513p r2513u r2515 r2518 r2518a r2518f r2518j r2518p r2519a
+        r2519r r2520 r2525a r2525e r2525h r2527 r2527a r2527b r2527g r2527h r2527j r2527q
+        r2527t r2527u r2531 r2532a r2532d r2532h r2532v r2532w r2532z r2534h r2535 r2538a
+        r2538z r2548 r25513 r2551a r2551h r2553 r2560 r2561 r2562a r2562b r2562c r2562h
+        r2562k r2562s r2562t r2562u r2563b r2563v r25642 r2564b r2564s r2564z r2565a r2565v
+        r2566a r2566h r2567a r2567r r2569c r2569r r2570 r2571 r2572 r2573 r2574 r2575 r2576
+        r25799 r2579a r2579c r2579h r2579k r2580 r2581 r2582a r2582c r2582h r2582k r2582r
+        r2584g r25856 r25857 r25858 r25859 r2587a r2587h r2587r r2599 r2599h r2599k r2599u
+        r2599v r500a r500b r500b1 r500c r500c1 r500da r500n r500vh r500vp r500xb r500yb
+        r500yc r500ye r500yt r500z9 r500za r500zc r500zh r500zk r5016 r501ba r501bc r501bk
+        r501bt r501da r501h r501he r501s r501st r501t r501tt r501ua r501uh r501uw r501vr
+        r501vt r501w r501wu r5020a r5021a r5021b r5021c r5021h r5021k r5021s r5021t r5021u
+        r5022a r5023a r5023e r5024b r5024t r5025b r5025t r502ca r502k3 r502ka r502ke r502la
+        r502le r502lh r502mf r502mn r502mt r502va r5039 r50391 r50393 r50395 r50397 r50398
+        r50399 r5039a r5039e r5039f r5039h r5039r r5039w r50485 r5048a r5048h r5049 r50573
+        r5057a r5057k r5057r r5061 r5061a r5061e r50625 r5062a r5062h r5062k r5064t r5064u
+        r5082a r5082c r5085 r50855 r5089b r5089u r5090a r5099 r5099a r5099e r5099g r5099h
+        r5099k r5104h r5109f r510a r510b r510b1 r510c r510c1 r510n r5117 r512g r512mf r5139
+        r51395 r5149 r5185 r51855 r5189j r5189u r520b r520b1 r520c r520c1 r520n r522kf
+        r5239f r5299 r530jb r530ua r53148 r5314a r5314s r5314z r531ra r531rh r53456 r5345b
+        r5345e r54125 r5412a r5412v r5413a r542q r5730 r5730c r5732a r5747 r5765h r5765k
+        r5765p r5765q r5765u r5766 r5766h r5766k r5766q r5766v r5769 r57695 r57698 r5769a
+        r5769f r5769g r5769h r5769q r5769r r5769t r5770 r5770a r5770g r5770h r5770q r5770t
+        r5770v r5871 r58715 r590q r590qf r5977a r5977c r5977f r5977g r5977h r5977k r5977r
+        r5977t r5978a r5978h r5978q r59795 r59796 r59797 r59799 r5979a r5979f r5979g r5979h
+        r5979t r5979u r6001a r6011 r6012 r6015a r6016 r6017b r6017q r6018a r6018c r6047a
+        r60u2k r6101h r6111 r6112 r6116 r6117j r6216 r63013 r63014 r63015 r63017 r63018
+        r6301a r6301f r6301h r6301r r6301t r6301v r6301x r67095 r6709a r6709c r6709g r6709h
+        r6709r r6710a r6710g r6710h r6710r r6710t r9301 r9302 r9304 r9305 r9309a r9311 r9312
+        r9316a r9316h r9316k r9317a r9401 r9406 r9408 r9416 r94165 r9416d r9419 r9419a
+        r9419e r9419h r9419t r9420 r9421 r9421t r9422 r9425 r9426 r9426x r9427 r9427h r9427x
+        r9428 r9430 r9434 r94345 r94346 r9434h r9434j r9434l r9434v r9441 r9445a r9445d
+        r9445g r9446a r9446b r9446c r9446h r9446j r9446k r9455 r9455z r9461 r9471 r9471z
+        r9473 r9473e r9474 r94745 r9476 r9477 r9478 r9479 r9480 r9482 r9483 r9486 r9486z
+        r9487 r9488 r9489 r9490 r9491 r9493a r9493c r9493h r9498 r9503 r95046 r95049 r9504a
+        r9504r r9506 r9507b r9508b r9513 r9515a r9515e r9516 r9517 r9518 r9519 r95249 r9524a
+        r9524b r9524c r9524h r9524j r9524k r9524m r9527 r95275 r95276 r95277 r95278 r95279
+        r9527a r9527f r9527v r95285 r9528a r9528h r9533a r9533h r9533t r9535a r9535h r9535n
+        r9537a r9537h r95385 r9538a r9538b r9538c r9538e r9538h r9538k r9538l r9538t r9538u
+        r95406 r9540a r9540h r9540k r9540n r9540u r9540v r95425 r9542a r9542b r9542h r9542t
+        r9543 r9543a r9543b r9543r r95445 r9544a r9544b r9544t r95475 r95476 r9547a r9547c
+        r9547h r9547k r9548 r9549 r9551
+    """.split()),
+    "WASHLESS_BASE": frozenset("""
+        r2240 r2250 r2322 r2363 r2363a r2363n r2364 r23646 r2364a r2382a r2382k r2382r r2383
+        r2383a r2383k r2533h r2534h r2563b r2563v r25642 r2564b r2564s r2564z r2565a r2565v
+        r2566a r2566h r530jb r530ua r53148 r5314a r5314s r5314z r531ra r531rh r53456 r5345b
+        r5345e r540ga r540jb r540tb r54125 r5412a r5412v r54136 r5413a r5413v r63013 r63014
+        r63015 r63017 r63018 r6301a r6301f r6301h r6301r r6301t r6301v r6301x r64015 r64016
+        r64017 r64018 r6401c r6401k r6401r r6401v r95265 r95266 r95267 r9526a r9526c r9526h
+        r9526k r9527 r95275 r95276 r95277 r95278 r95279 r9527a r9527f r9527v r9537a r9537h
+        r95425 r9542a r9542b r9542h r9542t
+    """.split()),
+    "CLEANGENIUS": frozenset("""
+        r2212 r2253 r2253b r2253c r2253d r2253m r2253t r2253u r2253w r2263 r2273 r2273a
+        r2310 r2310a r2310b r2310d r2310e r2310f r2310g r2313 r2316 r2316p r2332 r2338
+        r2338a r2338h r2345a r2345h r2350 r2355 r2360 r2360w r2361a r2363 r2363a r2363n
+        r2364 r23646 r2364a r2367 r2375 r2377 r2382a r2382k r2382r r2383 r2383a r2383k r2385
+        r2385a r2394a r2394f r2394j r2394k r2394l r2394s r2394u r2398 r2401 r2401a r2401h
+        r2401u r2412 r2416 r24162 r2416a r2416c r2416f r2416h r2416n r2421 r2424 r2426 r2427
+        r2427a r2427c r2427r r2430 r2430a r2430u r2430v r2432 r2432b r2435 r2437 r2438a
+        r2438b r2438i r2438r r2440 r2441 r2443 r24495 r2449a r2449b r2449k r2450m r2455
+        r2461r r2462 r2462a r2465a r2465b r2465h r2467 r2469a r2469x r2473 r2473s r2475a
+        r2475h r2475r r2475t r2483 r2485 r2487 r2488 r2489 r24896 r24898 r2489a r2489b
+        r2489c r2489d r2489e r2489f r2489h r2489j r2489k r2489l r2489p r2489q r2489s r2489t
+        r2489u r2489z r2491 r24916 r2491a r2492a r2492b r2492j r2493 r2495 r2501 r2501l
+        r2501p r2502 r2504 r2505 r2505z r2507 r2508 r2513 r25135 r2513a r2513f r2513h r2513k
+        r2513p r2513u r2515 r2518 r2518a r2518f r2518j r2518p r2519a r2519r r2520 r2525a
+        r2525e r2525h r2527 r2527a r2527b r2527g r2527h r2527j r2527q r2527t r2527u r2531
+        r2532a r2532d r2532h r2532v r2532w r2532z r2533h r2534h r2535 r2538a r2538z r2548
+        r25513 r2551a r2551h r2553 r2560 r2561 r2562a r2562b r2562c r2562h r2562k r2562s
+        r2562t r2562u r2563b r2563v r25642 r2564b r2564s r2564z r2565a r2565v r2566a r2566h
+        r2571 r2572 r2573 r2574 r2575 r2576 r25799 r2579a r2579c r2579h r2579k r2580 r2581
+        r2582a r2582c r2582h r2582k r2582r r2584g r25856 r25857 r25858 r25859 r2587a r2587h
+        r2587r r2599 r2599h r2599k r2599u r2599v r500a r500b r500b1 r500c r500c1 r500da
+        r500n r500vh r500vp r500xb r500yb r500yc r500ye r500yt r500z9 r500za r500zc r500zh
+        r500zk r5016 r501ba r501bc r501bk r501bt r501da r501h r501he r501s r501st r501t
+        r501tt r501ua r501uh r501uw r501vr r501vt r501w r501wu r5020a r5021a r5021b r5021c
+        r5021h r5021k r5021s r5021t r5021u r5022a r5023a r5023e r5024b r5024t r5025b r5025t
+        r502ca r502k3 r502ka r502ke r502la r502le r502lh r502mf r502mn r502mt r502va r5039
+        r50391 r50393 r50395 r50397 r50398 r50399 r5039a r5039e r5039f r5039h r5039r r5039w
+        r50485 r5048a r5048h r5049 r50573 r5057a r5057k r5057r r5061 r5061a r5061e r50625
+        r5062a r5062h r5062k r5064t r5064u r5082a r5082c r5085 r50855 r5089b r5089u r5090a
+        r5099 r5099a r5099e r5099g r5099h r5099k r5104h r5109f r510a r510b r510b1 r510c
+        r510c1 r510n r5117 r512g r512mf r5139 r51395 r5149 r5185 r51855 r5189j r5189u r520b
+        r520b1 r520c r520c1 r520n r522kf r5239f r5299 r530jb r530ua r53148 r5314a r5314s
+        r5314z r531ra r531rh r53456 r5345b r5345e r540ga r540jb r540tb r54125 r5412a r5412v
+        r54136 r5413a r5413v r542q r5730 r5730c r5732a r5747 r5765h r5765k r5765p r5765q
+        r5765u r5766 r5766h r5766k r5766q r5766v r5769 r57695 r57698 r5769a r5769f r5769g
+        r5769h r5769q r5769r r5769t r5770 r5770a r5770g r5770h r5770q r5770t r5770v r5871
+        r58715 r590q r590qf r5977a r5977c r5977f r5977g r5977h r5977k r5977r r5977t r5978a
+        r5978h r5978q r59795 r59796 r59797 r59799 r5979a r5979f r5979g r5979h r5979t r5979u
+        r6001a r6011 r6012 r6015a r6016 r6017b r6017q r6018a r6018c r6047a r60u2k r6101h
+        r6111 r6112 r6116 r6117j r6216 r63013 r63014 r63015 r63017 r63018 r6301a r6301f
+        r6301h r6301r r6301t r6301v r6301x r64015 r64016 r64017 r64018 r6401c r6401k r6401r
+        r6401v r67095 r6709a r6709c r6709g r6709h r6709r r6710a r6710g r6710h r6710r r6710t
+        r9301 r9302 r9304 r9305 r9309a r9311 r9312 r9316a r9316h r9316k r9317a r9401 r9406
+        r9408 r9416 r94165 r9416d r9419 r9419a r9419e r9419h r9419t r9420 r9421 r9421t r9422
+        r9425 r9426 r9426x r9427 r9427h r9427x r9428 r9430 r9434 r94345 r94346 r9434h r9434j
+        r9434l r9434v r9441 r9445a r9445d r9445g r9446a r9446b r9446c r9446h r9446j r9446k
+        r9455 r9455z r9461 r9471 r9471z r9473 r9473e r9474 r94745 r9476 r9477 r9478 r9479
+        r9480 r9482 r9483 r9486 r9486z r9487 r9488 r9489 r9490 r9491 r9493a r9493c r9493h
+        r9498 r9503 r95046 r95049 r9504a r9504r r9506 r9507b r9508b r9513 r9515a r9515e
+        r9516 r9517 r9518 r9519 r95265 r95266 r95267 r9526a r9526c r9526h r9526k r9527
+        r95275 r95276 r95277 r95278 r95279 r9527a r9527f r9527v r95285 r9528a r9528h r9533a
+        r9533h r9533t r9535a r9535h r9535n r9537a r9537h r95385 r9538a r9538b r9538c r9538e
+        r9538h r9538k r9538l r9538t r9538u r95406 r9540a r9540h r9540k r9540n r9540u r9540v
+        r95425 r9542a r9542b r9542h r9542t r9543 r9543a r9543b r9543r r95445 r9544a r9544b
+        r9544t r95475 r95476 r9547a r9547c r9547h r9547k r9548 r9549 r9551
+    """.split()),
+    "MOP_WASH_FREQUENCY": frozenset("""
+        r2212 r2310d r2310e r2350 r2385 r2385a r2401 r2401a r2401h r2401u r2412 r2416 r24162
+        r2416a r2416c r2416f r2416h r2416n r2424 r2426 r2430 r2430a r2430u r2430v r2435
+        r2437 r2440 r2441 r2443 r24495 r2449a r2449b r2449k r2455 r2462a r2465a r2465b
+        r2465h r2467 r2469a r2469x r2473 r2473s r2475a r2475h r2475r r2475t r2483 r2485
+        r2487 r2488 r2489 r24896 r24898 r2489a r2489c r2489d r2489e r2489f r2489h r2489j
+        r2489k r2489q r2489t r2489u r2489z r2491 r24916 r2491a r2492a r2492b r2492j r2493
+        r2495 r2501 r2502 r2504 r2505 r2505z r2507 r2508 r2513 r25135 r2513a r2513f r2513h
+        r2513k r2513p r2513u r2515 r2518 r2519a r2519r r2520 r2525a r2525e r2525h r2527
+        r2535 r2548 r25513 r2551a r2551h r2553 r2560 r2561 r2562a r2562b r2562c r2562h
+        r2562k r2562s r2562t r2562u r2571 r2572 r2573 r2574 r2575 r2576 r25799 r2579a r2579c
+        r2579h r2579k r2582a r2582c r2582h r2582k r2582r r2584g r25856 r25857 r25858 r25859
+        r2587a r2587h r2587r r2599 r2599h r2599k r2599u r2599v r500a r500da r500n r500vh
+        r500vp r500z9 r500za r500zc r500zh r500zk r5016 r501ba r501bc r501bk r501bt r501da
+        r501h r501he r501s r501st r501t r501tt r501vr r501vt r5020a r5021a r5021b r5021c
+        r5021h r5021k r5021s r5021t r5021u r5023a r5023e r5024b r5024t r5025b r5025t r502ca
+        r502k3 r502ka r502ke r502va r5039 r50391 r50393 r50395 r50397 r50398 r50399 r5039a
+        r5039e r5039f r5039h r5039r r5039w r5049 r50625 r5062a r5062h r5062k r5064t r5064u
+        r5082a r5082c r5085 r50855 r5089b r5089u r5090a r5104h r5109f r510a r510n r5117
+        r5139 r51395 r5149 r5185 r51855 r5189j r5189u r520n r522kf r5239f r5730 r5730c r5747
+        r5765h r5765k r5765p r5765q r5765u r5766 r5766h r5766k r5766q r5766v r5769 r57695
+        r57698 r5769a r5769f r5769g r5769h r5769q r5769r r5769t r5770 r5770a r5770g r5770h
+        r5770q r5770t r5770v r5871 r58715 r590q r590qf r5977a r5977c r5977f r5977g r5977h
+        r5977k r5977r r5977t r5978a r5978h r5978q r59795 r59796 r59797 r59799 r5979a r5979f
+        r5979g r5979h r5979t r5979u r6001a r6011 r6015a r6016 r6017b r6017q r6047a r60u2k
+        r6101h r6111 r6116 r6117j r6216 r67095 r6709a r6709c r6709g r6709h r6709r r6710a
+        r6710g r6710h r6710r r6710t r9401 r9406 r9408 r9416 r94165 r9416d r9419 r9419a
+        r9419e r9419h r9419t r9421 r9421t r9422 r9425 r9426 r9426x r9427 r9427h r9427x r9428
+        r9430 r9434 r94345 r94346 r9434h r9434l r9441 r9445a r9445d r9445g r9446a r9446b
+        r9446c r9446h r9446j r9446k r9455 r9455z r9461 r9471 r9471z r9473 r9473e r9474
+        r94745 r9476 r9477 r9478 r9479 r9480 r9482 r9483 r9486 r9486z r9487 r9488 r9489
+        r9490 r9491 r9493a r9493c r9493h r9498 r9503 r9506 r9513 r9515a r9515e r9516 r9517
+        r9518 r9519 r9533a r9533h r9533t r9535a r9535h r9535n r95385 r9538b r9538c r9538e
+        r9538k r9538l r9538t r9538u r95406 r9540a r9540h r9540k r9540n r9540u r9540v r9543
+        r9543a r9543b r9543r r95445 r9544a r9544b r9544t r95475 r95476 r9547a r9547c r9547h
+        r9547k r9548 r9549 r9551
     """.split()),
 }
 

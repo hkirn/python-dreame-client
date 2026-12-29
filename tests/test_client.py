@@ -65,7 +65,7 @@ class FakeServer:
         if request.url.path.endswith("/device/listV2"):
             return httpx.Response(200, json={"code": 0, "data": {"page": {"records": [
                 {"did": 7, "model": "dreame.vacuum.r2469x", "customName": "Robbi", "ver": "4.3.9_1642",
-                 "online": True, "bindDomain": "10000.mt.eu.iot.dreame.tech:19973"},
+                 "online": True, "bindDomain": "10000.mt.eu.iot.dreame.tech:19973", "masterUid": "U1"},
                 {"did": 8, "model": "dreame.mower.x1"},
             ]}}})
         assert request.url.path == "/dreame-iot-com-10000/device/sendCommand"

@@ -48,6 +48,24 @@ _HUMIDITY_VALUES = {"slightly_dry": 5, "moist": 16, "wet": 27}
 MOP_HUMIDITY_LEVELS = tuple(_HUMIDITY_VALUES)
 #: Longest mop washing interval that the original allows together with "wet"
 _WET_MAX_INTERVAL = 20
+#: What decides when the mops are washed during a cleaning -> (shortest, longest interval);
+#: "area" in m², "time" in min, "room" = after every room
+_WASH_LIMITS = {"area": (10, 35), "time": (10, 50), "room": (0, 0)}
+MOP_WASH_KINDS = tuple(_WASH_LIMITS)
+#: Names for DreameCloud.start_station_task() -> parameter of START_WASHING, None = other action
+STATION_TASKS = {"empty": None, "wash": "2,1", "dry": "3,1", "stop_drying": "3,0"}
+#: States of a robot that rests in its station, and what the station may do meanwhile
+_RESTING = {"idle", "charging", "charging_completed", "smart_charging", "drying"}
+_STATION_FREE = {"idle", "drying"}
+#: Values of WATER_TANK with mops attached
+_MOP_ATTACHED = (1, 2, 3, 10)
+#: Properties that decide what the station can do now
+STATION_KEYS = [_IDS[name] for name in (
+    "STATE", "ERROR", "FAULTS", "CHARGING_STATUS", "SELF_WASH_BASE_STATUS", "TASK_STATUS",
+    "WATER_TANK", "DUST_COLLECTION", "AUTO_EMPTY_STATUS")]
+#: name of a wearing part -> action that sets its counter back
+RESET_ACTIONS = {"main_brush": "RESET_MAIN_BRUSH", "side_brush": "RESET_SIDE_BRUSH",
+                 "filter": "RESET_FILTER", "sensors": "RESET_SENSOR", "mop_pad": "RESET_MOP_PAD"}
 #: Values of SELF_CLEAN_FREQUENCY that this limit does not concern: by area, intelligent
 _INTERVAL_FREE = (1, 4)
 #: Numbers of warnings that the robot can be told to forget, as sent to the robot
@@ -112,6 +130,7 @@ class Device:
         firmware: Firmware version or None.
         online: Whether the cloud reaches the robot, None = unknown.
         bind_domain: Server node that is responsible for the robot.
+        owner: User id of the owner (personal data), needed for the history; "" = unknown.
     """
 
     id: str
@@ -120,6 +139,7 @@ class Device:
     firmware: str | None
     online: bool | None
     bind_domain: str
+    owner: str = field(default="", repr=False)
 
     @classmethod
     def from_api(cls, data: dict[str, Any]) -> Device:
@@ -140,6 +160,7 @@ class Device:
             firmware=data.get("ver"),
             online=data.get("online"),
             bind_domain=data.get("bindDomain") or "",
+            owner=str(data.get("masterUid") or ""),
         )
 
 
@@ -177,6 +198,9 @@ class VacuumStatus:
         mop_humidity: "slightly_dry", "moist" or "wet"; None if the model stores it in a
             way the library does not know. It has no meaning in the mode "sweeping".
         wetness: The exact value behind it, 1 to 32.
+        mop_wash_kind: What decides when the mops are washed during a cleaning: "area",
+            "time", "room" or "intelligent"; None if the library does not know it.
+        mop_wash_interval: Interval in m² ("area") or min ("time"), otherwise None.
         cleangenius: Whether CleanGenius is on; the robot then chooses mode and suction.
         room_settings: Whether the rooms have settings of their own, which replace mode
             and suction. They have no effect while CleanGenius is on.
@@ -200,6 +224,8 @@ class VacuumStatus:
     max_suction: bool | None
     mop_humidity: str | None
     wetness: int | None
+    mop_wash_kind: str | None
+    mop_wash_interval: int | None
     cleangenius: bool | None
     room_settings: bool | None
     cleaned_area: int | None
@@ -211,6 +237,97 @@ class VacuumStatus:
     def to_dict(self) -> dict[str, Any]:
         """Return all fields as a JSON-compatible dict."""
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class Cleaning:
+    """A finished cleaning from the history. A value is None if it was not recorded.
+
+    Attributes:
+        start: Start, Unix time in s.
+        minutes: Duration in min.
+        area: Cleaned area in m².
+        kind: What was cleaned, e.g. "cleaning" (everything), "segment_cleaning" (rooms),
+            "zone_cleaning" or "spot_cleaning".
+        result: "completed", "interrupted", "manually_ended" or "failed".
+        reason: Why it was interrupted, e.g. "robot_is_stuck_on_step".
+        method: "default_mode", "customized_cleaning" (settings per room; models with
+            CleanGenius do not record it reliably, they get "default_mode") or "cleangenius".
+        suction: Suction level, e.g. "standard".
+        mop: Whether mops were attached.
+        file: Name of the map file in the cloud with its key (personal data) or None; see
+            DreameCloud.get_cleaning_map().
+        raw: "siid.piid" -> value as recorded, without the names of map file and map.
+    """
+
+    start: int
+    minutes: int | None
+    area: int | None
+    kind: str | None
+    result: str | None
+    reason: str | None
+    method: str | None
+    suction: str | None
+    mop: bool | None
+    file: str | None = field(repr=False)
+    raw: dict[str, Any] = field(repr=False)
+
+
+def parse_cleaning(model: str, text: Any) -> Cleaning | None:
+    """Convert an entry of the history.
+
+    Args:
+        model: Model id of the robot.
+        text: JSON text of the cloud, a list of ``{"piid": id, "value": value}``.
+
+    Returns:
+        None if it is not usable or has no start time.
+    """
+    try:
+        items = json.loads(text) if isinstance(text, str) else text
+        siid = _IDS["STATUS"][0]
+        found = {(siid, i["piid"]): i["value"] if "value" in i else i.get("val") for i in items}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+
+    def get(name: str, kind: type = int) -> Any:
+        """Return a value if it has the expected type.
+
+        Args:
+            name: Name from codes.PROPERTY_IDS.
+            kind: Expected type.
+        """
+        value = found.get(_IDS[name])
+        return value if isinstance(value, kind) else None
+
+    start = get("CLEANING_START_TIME")
+    if not start or start < 0:
+        return None
+    try:
+        details = json.loads(get("CLEANING_PROPERTIES", str) or "{}")
+        ended = details.get("abnormal_end")
+        reason = (json.loads(ended) if isinstance(ended, str) else ended or [0])[0]
+        method = details.get("cmc")
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        reason = method = None
+    if method == 1 and _code(model) in codes.MODEL_FEATURES["CLEANGENIUS"]:
+        method = 0          # these models always record "customized", also for normal cleanings
+    tank = get("WATER_TANK")
+    private = (_IDS["CLEAN_LOG_FILE_NAME"], _IDS["MAP_NAME"])
+    return Cleaning(
+        start=start,
+        minutes=get("CLEANING_TIME"),
+        area=get("CLEANED_AREA"),
+        kind=_name(codes.ACTIVITIES, get("STATUS")),
+        result=_name(codes.CLEANING_RESULTS, get("CLEAN_LOG_STATUS")),
+        reason=_name(codes.INTERRUPT_REASONS, reason) if type(reason) is int and reason else None,
+        method=_name(codes.CLEANUP_METHODS, method) if type(method) is int else None,
+        suction=_name(codes.SUCTION_LEVELS, get("SUCTION_LEVEL")),
+        mop=None if tank is None else tank in _MOP_ATTACHED,
+        file=get("CLEAN_LOG_FILE_NAME", str) or None,
+        raw={f"{s}.{p}": value for (s, p), value in sorted(found.items())
+             if (s, p) not in private},
+    )
 
 
 def status_keys(consumables: bool = True) -> list[tuple[int, int]]:
@@ -381,6 +498,126 @@ def check_wet(cleaning_mode: Any, settings: Any) -> None:
             f"wet needs a mop washing interval of at most {_WET_MAX_INTERVAL}, it is {interval}")
 
 
+def mop_wash_limits(model: str, kind: str, wetness: int | None = None) -> tuple[int, int]:
+    """Return the intervals that DreameCloud.set_mop_washing() accepts.
+
+    Args:
+        model: Model id of the robot.
+        kind: Name from MOP_WASH_KINDS.
+        wetness: VacuumStatus.wetness; wet mops have to be washed more often.
+
+    Returns:
+        (shortest, longest) in m² or min; (0, 0) for "room", which has no interval.
+
+    Raises:
+        ValueError: Unknown name.
+        NotSupportedError: The model works in a way the library does not know.
+    """
+    if kind not in MOP_WASH_KINDS:
+        raise ValueError(f"unknown kind of mop washing {kind!r}")
+    if not can_set_mop_washing(model):
+        raise NotSupportedError(f"the mop washing of {model} cannot be set")
+    low, high = _WASH_LIMITS[kind]
+    if type(wetness) is int and _humidity(wetness) == "wet":
+        high = min(high, _WET_MAX_INTERVAL)
+    return low, high
+
+
+def can_set_mop_washing(model: str) -> bool:
+    """Tell whether DreameCloud.set_mop_washing() works with a model.
+
+    Args:
+        model: Model id of the robot.
+    """
+    return all(_code(model) in codes.MODEL_FEATURES[feature]
+               for feature in ("MOP_WASH_FREQUENCY", "WETNESS_LEVEL", "MOP_PAD_LIFTING"))
+
+
+def wash_kind_number(kind: str) -> int:
+    """Convert a name from MOP_WASH_KINDS into the value of the robot.
+
+    Args:
+        kind: The name.
+    """
+    return next(n for n, name in codes.MOP_WASH_KINDS.items() if name == f"by_{kind}")
+
+
+def interval_value(current: Any, interval: int) -> int:
+    """Put the mop washing interval into the packed value of the robot.
+
+    Args:
+        current: Value of CLEANING_MODE that was just read; its other bits stay as they are.
+        interval: 0 to 255.
+
+    Returns:
+        New value of CLEANING_MODE.
+
+    Raises:
+        NotSupportedError: There is no value.
+    """
+    if type(current) is not int:
+        raise NotSupportedError("the robot did not report its mop washing interval")
+    return current & ~0xFF00 | interval << 8
+
+
+def station_tasks(model: str, values: dict[tuple[int, int], Any]) -> tuple[str, ...]:
+    """Tell what the station can do now. Stricter than the original: only while the robot
+    rests in the station without a task, so that it never has to drive.
+
+    Args:
+        model: Model id of the robot.
+        values: (siid, piid) -> value for STATION_KEYS.
+
+    Returns:
+        Names from STATION_TASKS.
+    """
+    get = {name: values.get(_IDS[name]) for name in (
+        "TASK_STATUS", "WATER_TANK", "DUST_COLLECTION", "AUTO_EMPTY_STATUS")}
+    station = _name(codes.STATION_STATES, values.get(_IDS["SELF_WASH_BASE_STATUS"]))
+    charging = _name(codes.CHARGING, values.get(_IDS["CHARGING_STATUS"]))
+    if (_name(codes.STATES, values.get(_IDS["STATE"])) not in _RESTING
+            or charging not in ("charging", "charging_completed")
+            or get["TASK_STATUS"] != 0 or get["AUTO_EMPTY_STATUS"] in (1, 3)
+            or station not in (None, *_STATION_FREE)):
+        return ()
+    tasks = []
+    if get["DUST_COLLECTION"] == 1 and _code(model) in codes.MODEL_FEATURES["AUTO_EMPTYING"]:
+        tasks.append("empty")
+    if station and _code(model) and _code(model) not in codes.MODEL_FEATURES["WASHLESS_BASE"]:
+        error = _error_code(values, model, True)
+        mop = get["WATER_TANK"] in _MOP_ATTACHED
+        if mop and (not error or error in codes.WARNINGS):
+            tasks.append("wash")
+        if station == "drying":
+            tasks.append("stop_drying")
+        elif mop:
+            tasks.append("dry")
+    return tuple(tasks)
+
+
+def station_task_started(task: str, values: dict[tuple[int, int], Any]) -> bool:
+    """Tell whether the robot reports that a task of the station has begun.
+
+    Args:
+        task: Name from STATION_TASKS.
+        values: (siid, piid) -> value for STATION_KEYS.
+
+    Raises:
+        ValueError: Unknown name.
+    """
+    station = _name(codes.STATION_STATES, values.get(_IDS["SELF_WASH_BASE_STATUS"]))
+    if task == "empty":
+        # the state of the robot stays the same, e.g. "drying"
+        return values.get(_IDS["AUTO_EMPTY_STATUS"]) == 1
+    if task == "wash":
+        return station in ("washing", "clean_add_water")
+    if task == "dry":
+        return station == "drying"
+    if task == "stop_drying":
+        return station not in (None, "drying")
+    raise ValueError(f"unknown task of the station {task!r}")
+
+
 def _firmware_number(device: Device) -> int | None:
     """Return the number at the end of the firmware version, e.g. 1642.
 
@@ -511,6 +748,13 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
     genius, maximum = switch["CLEANGENIUS"], switch["MAX_SUCTION_POWER"]
     rooms = raw["room_settings"]
 
+    wash_kind = interval = None
+    if can_set_mop_washing(model) and type(raw["cleaning_mode"]) is int:
+        wash_kind = codes.MOP_WASH_KINDS.get(switch["SELF_CLEAN_FREQUENCY"], "").removeprefix("by_")
+        wash_kind = wash_kind or None
+        if wash_kind in ("area", "time"):
+            interval = raw["cleaning_mode"] >> 8 & 0xFF or None
+
     error_code = _error_code(values, model, charging in ("charging", "charging_completed"))
     return VacuumStatus(
         state=_name(codes.STATES, raw["state"]),
@@ -525,6 +769,8 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         max_suction=None if maximum is None else maximum == 1,
         mop_humidity=None if wetness is None else _humidity(wetness),
         wetness=wetness,
+        mop_wash_kind=wash_kind,
+        mop_wash_interval=interval,
         cleangenius=genius > 0 if isinstance(genius, int) else None,
         room_settings=None if rooms is None else bool(rooms),
         cleaned_area=raw["cleaned_area"],

@@ -26,22 +26,32 @@ from .errors import (
 )
 from .map import VacuumMap, decode_map
 from .models import (
+    RESET_ACTIONS,
+    STATION_KEYS,
+    STATION_TASKS,
     SUCTION_LEVELS,
+    Cleaning,
     Consumable,
     Device,
     RequestInfo,
     Session,
     VacuumStatus,
     can_clean_station,
-    has_station_tasks,
     check_wet,
     cleaning_mode_value,
     consumable_keys,
+    has_station_tasks,
+    interval_value,
+    mop_wash_limits,
+    parse_cleaning,
     parse_consumables,
     parse_status,
+    station_task_started,
+    station_tasks,
     status_keys,
     switches,
     warning_value,
+    wash_kind_number,
     wetness_value,
 )
 
@@ -60,6 +70,8 @@ ROBOT_RETRY_DELAYS = (1.0, 2.0)
 ROBOT_UNREACHABLE = 80001
 #: Waiting time (s) before the map is requested again after an answer without a map
 MAP_RETRY_DELAYS = (2.0, 4.0)
+#: Time (s) between two questions whether the station has begun its task
+TASK_POLL_SECONDS = 2.0
 #: Larger map files are refused (bytes)
 MAX_MAP_FILE = 8 * 1024 * 1024
 #: Request for a complete map (FRAME_INFO)
@@ -424,6 +436,70 @@ class DreameCloud:
         """
         return parse_consumables(await self.get_properties(device, consumable_keys()))
 
+    async def get_station_tasks(self, device: Device) -> tuple[str, ...]:
+        """Read what the station can do now, see :meth:`start_station_task`.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+
+        Returns:
+            Names from STATION_TASKS; empty while the robot is not resting in its station.
+
+        Raises:
+            DreameError: As for :meth:`get_status`.
+        """
+        return station_tasks(device.model, await self.get_properties(device, STATION_KEYS))
+
+    # ---- history ---------------------------------------------------------
+    async def get_history(self, device: Device, limit: int = 30) -> list[Cleaning]:
+        """Read the finished cleanings that the cloud has recorded, the newest first.
+
+        The robot is not asked, it may be offline.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            limit: Largest number of cleanings.
+
+        Raises:
+            ServerError: Unexpected answer.
+            DreameError: Any other failure.
+        """
+        if not device.owner:
+            raise ServerError("the device list contains no owner of the robot")
+        # some cleanings are recorded twice, so ask for more
+        data = await self._call(protocol.HISTORY_PATH, protocol.event_params(
+            device.owner, device.id, self._region, codes.PROPERTY_IDS["STATUS"], limit + 20))
+        entries = data.get("list") if isinstance(data, dict) else None
+        if entries is None:
+            entries = []
+        if not isinstance(entries, list):
+            raise ServerError("unexpected format of the history")
+        found = {}
+        for entry in entries:
+            if isinstance(entry, dict):
+                cleaning = parse_cleaning(
+                    device.model, entry.get("history", entry.get("value")))
+                if cleaning:
+                    found.setdefault(cleaning.start, cleaning)
+        return sorted(found.values(), key=lambda c: c.start, reverse=True)[:limit]
+
+    async def get_cleaning_map(self, device: Device, cleaning: Cleaning) -> VacuumMap:
+        """Read the map of a finished cleaning. The robot is not asked.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            cleaning: Entry from :meth:`get_history`.
+
+        Raises:
+            ServerError: There is no map, it is not available any more or not usable.
+            DreameError: Any other failure.
+        """
+        name, _, key = (cleaning.file or "").partition(",")
+        if not name:
+            raise ServerError("no map was recorded for this cleaning")
+        text = await self._map_file(device, name)
+        return await asyncio.to_thread(decode_map, text, device.model, key or None)
+
     # ---- map -------------------------------------------------------------
     async def get_map(self, device: Device) -> VacuumMap:
         """Read the map with rooms, positions and the way of the last cleaning.
@@ -621,6 +697,81 @@ class DreameCloud:
         else:
             await self._command(device, "START")
 
+    async def start_station_task(self, device: Device, task: str) -> None:
+        """Let the station empty the dust box or wash or dry the mops.
+
+        Emptying is loud. Only for tasks that :meth:`get_station_tasks` has just returned;
+        the caller has to check that. Otherwise the robot may drive or interrupt its work.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            task: Name from STATION_TASKS.
+
+        Raises:
+            ValueError: Unknown name.
+            NotSupportedError: The firmware is too old for it; nothing was sent.
+            DreameError: As for :meth:`start`.
+        """
+        if task not in STATION_TASKS:
+            raise ValueError(f"unknown task of the station {task!r}")
+        if task == "empty":
+            await self._command(device, "START_AUTO_EMPTY")
+        elif has_station_tasks(device):
+            await self._command(device, "START_WASHING", STATION_TASKS[task])
+        elif task == "wash":
+            await self._command(device, "START_WASHING")
+        else:
+            raise NotSupportedError("the station only understands washing with this firmware")
+
+    async def wait_for_station_task(
+        self, device: Device, task: str, timeout: float = 20.0
+    ) -> bool:
+        """Wait until the robot reports that a task has begun; only reads.
+
+        For use right after :meth:`start_station_task`: for some seconds the robot still
+        reports the old state.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            task: Name from STATION_TASKS.
+            timeout: Do not ask again after this time in s.
+
+        Returns:
+            False if it was not reported in time. The task may have begun nevertheless.
+
+        Raises:
+            ValueError: Unknown name.
+            DreameError: Asking failed, except for a robot or server that cannot be
+                reached for a moment.
+        """
+        if task not in STATION_TASKS:
+            raise ValueError(f"unknown task of the station {task!r}")
+        end = time.monotonic() + timeout
+        while True:
+            try:
+                if station_task_started(task, await self.get_properties(device, STATION_KEYS)):
+                    return True
+            except (DeviceUnavailableError, NoConnectionError):
+                pass
+            if time.monotonic() + TASK_POLL_SECONDS > end:
+                return False
+            await asyncio.sleep(TASK_POLL_SECONDS)
+
+    async def reset_consumable(self, device: Device, name: str) -> None:
+        """Set the counter of a wearing part back to 100 %. This cannot be undone.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            name: Key of VacuumStatus.consumables. Use only names the robot reports.
+
+        Raises:
+            ValueError: Unknown name.
+            DreameError: As for :meth:`start`.
+        """
+        if name not in RESET_ACTIONS:
+            raise ValueError(f"unknown wearing part {name!r}")
+        await self._command(device, RESET_ACTIONS[name])
+
     async def clear_warning(self, device: Device, error_code: int) -> None:
         """Confirm a warning, so that the robot does not report it any more.
 
@@ -726,6 +877,45 @@ class DreameCloud:
             check_wet(*(found.get(key) for key in keys))
         await self._set_property(device, "WETNESS_LEVEL", value)
 
+    async def set_mop_washing(
+        self, device: Device, kind: str, interval: int | None = None
+    ) -> None:
+        """Choose how often the mops are washed during a cleaning.
+
+        Sends up to two changes, first the kind and then the interval; nothing that is set
+        already. If the second one fails, the kind has changed already: read the status
+        then. Do not change it during a cleaning.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            kind: Name from MOP_WASH_KINDS.
+            interval: In m² for "area" or min for "time", see ``mop_wash_limits()``; None
+                for "room".
+
+        Raises:
+            ValueError: Unknown name, or the interval is missing, not allowed or does not
+                fit the mop humidity; nothing was sent.
+            NotSupportedError: The model works in an unknown way; nothing was sent.
+            DreameError: As for :meth:`start`.
+        """
+        _check_interval(device.model, kind, interval, None)
+        keys = [codes.PROPERTY_IDS[name] for name in
+                ("CLEANING_MODE", "AUTO_SWITCH_SETTINGS", "WETNESS_LEVEL")]
+        found = await self.get_properties(device, keys)
+        mode, settings, wetness = (found.get(key) for key in keys)
+        _check_interval(device.model, kind, interval, wetness)
+        value = interval_value(mode, interval or 0)
+        switch = codes.SWITCH_KEYS["SELF_CLEAN_FREQUENCY"]
+        current = switches(settings).get(switch)
+        if current is None:
+            raise NotSupportedError("the robot did not report how often it washes its mops")
+        number = wash_kind_number(kind)
+        if current != number:
+            await self._set_property(device, "AUTO_SWITCH_SETTINGS",
+                                     json.dumps({"k": switch, "v": number}, separators=(",", ":")))
+        if value != mode:
+            await self._set_property(device, "CLEANING_MODE", value)
+
     async def _set_property(self, device: Device, name: str, value: Any) -> None:
         """Change a property of the robot, sent exactly once.
 
@@ -783,6 +973,28 @@ class DreameCloud:
                                result["code"])
 
 
+def _check_interval(model: str, kind: str, interval: int | None, wetness: int | None) -> None:
+    """Check the values for DreameCloud.set_mop_washing().
+
+    Args:
+        model: Model id of the robot.
+        kind: See there.
+        interval: See there.
+        wetness: Current mop humidity or None if it is not known yet.
+
+    Raises:
+        ValueError: The interval does not fit.
+        NotSupportedError: The model works in an unknown way.
+    """
+    low, high = mop_wash_limits(model, kind, wetness)
+    if kind == "room":
+        if interval is not None:
+            raise ValueError("there is no interval for washing after every room")
+    elif type(interval) is not int or not low <= interval <= high:
+        raise ValueError(f"the interval has to be {low} to {high} for {kind}"
+                         + (" with this mop humidity" if wetness is not None else ""))
+
+
 def _name(params: dict[str, Any] | None) -> str:
     """Describe a request for RequestInfo.
 
@@ -795,7 +1007,7 @@ def _name(params: dict[str, Any] | None) -> str:
     if params is None:
         return "list_vacuums"
     if "data" not in params:
-        return "map address"
+        return "map address" if "filename" in params else "history"
     method, data = params["data"]["method"], params["data"]["params"]
     if method == "action" and (data["siid"], data["aiid"]) == codes.ACTION_IDS["REQUEST_MAP"]:
         return "request map"

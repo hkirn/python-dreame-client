@@ -24,10 +24,16 @@ from dreame_client import codes, protocol
 from dreame_client._aes import encrypt_ecb
 from dreame_client.models import (
     MOP_HUMIDITY_LEVELS,
+    STATION_TASKS,
+    Device,
     Session,
     cleaning_mode_value,
+    interval_value,
+    mop_wash_limits,
+    parse_cleaning,
     parse_status,
     warning_value,
+    wash_kind_number,
     wetness_value,
 )
 
@@ -183,6 +189,115 @@ class UpstreamTest(unittest.TestCase):
             self.assertEqual(MOP_HUMIDITY_LEVELS.index(
                 parse_status(model, {(28, 1): value}).mop_humidity) + 1,
                 obj.status.mop_pad_humidity)
+
+    def test_mop_washing(self):
+        """Same changes for all kinds and the same limits."""
+        kinds = self.numbers("DreameVacuumSelfCleanFrequency")
+        obj = self.device({"set_self_clean_frequency", "set_self_clean_value",
+                           "_update_self_clean_value", "split_group_value",
+                           "combine_group_value", "_calculate_self_clean_area_limits"},
+                          DreameVacuumProperty=mock.Mock(CLEANING_MODE="mode"),
+                          DreameVacuumAutoSwitchProperty=mock.Mock(),
+                          DreameVacuumSelfCleanFrequency=kinds)
+        obj.capability = mock.Mock(
+            mop_clean_frequency=False, small_water_tank=False, hidden_wetness_level=False,
+            self_clean_area_min=10, self_clean_area_max=35, self_clean_area_default=20,
+            self_clean_time_min=10, self_clean_time_max=50, self_clean_time_default=25,
+            self_clean_time_fixed_default=0, self_clean_area_fixed_default=0)
+        model = "dreame.vacuum.r2469x"
+        for wetness in (5, 16, 26, 27, 32):
+            obj.status = mock.Mock(wetness_level=wetness, self_clean_area_min=10,
+                                   self_clean_area_max=35)
+            obj._calculate_self_clean_area_limits()
+            for kind in ("area", "time"):
+                self.assertEqual(mop_wash_limits(model, kind, wetness), tuple(
+                    getattr(obj.status, f"self_clean_{kind}_{end}") for end in ("min", "max")))
+        for number, kind, interval in ((1, "area", 20), (2, "time", 25), (3, "room", 0)):
+            for current in (2 << 16 | 15 << 8 | 2, 3840, 1 << 16 | 3):
+                sent = []
+                obj.status = mock.Mock(previous_self_clean_time=25, previous_self_clean_area=20)
+                obj.get_property = lambda prop: current
+                obj.get_auto_switch_property = lambda prop: 4
+                obj.set_property = lambda prop, value: sent.append(value) or True
+                obj.set_auto_switch_property = lambda prop, value, _: sent.append(value)
+                obj.set_self_clean_frequency(number)
+                self.assertEqual(sent, [wash_kind_number(kind), interval_value(current, interval)])
+
+    def test_station_tasks(self):
+        """Parameters for washing and drying."""
+        obj = self.device({"start_washing", "start_drying", "stop_drying",
+                           "start_self_wash_base"},
+                          DreameVacuumProperty=mock.Mock(), DreameVacuumAction=mock.Mock(),
+                          DreameVacuumSelfWashBaseStatus=mock.Mock(),
+                          DreameVacuumTaskStatus=mock.Mock(), PIID=lambda *_: 10)
+        obj.info, obj.property_mapping = mock.Mock(version=1038), {}
+        obj.get_properties = obj._update_property = obj.get_property = mock.Mock()
+        obj.call_action = mock.Mock(return_value={"code": 0})
+        for task, function, drying in (("wash", obj.start_washing, False),
+                                       ("dry", obj.start_drying, False),
+                                       ("stop_drying", obj.stop_drying, True)):
+            obj.status = mock.Mock(drying=drying, drying_dust_bag=False)
+            function()
+            self.assertEqual(obj.call_action.call_args.args[1],
+                             [{"piid": 10, "value": STATION_TASKS[task]}])
+
+    def test_history(self):
+        """Request and evaluation of the history."""
+        calls = []
+        self.original.request = lambda url, data, *_: calls.append((url, data)) or {
+            "code": 0, "data": {"list": []}}
+        source = sync_upstream.find_class(sync_upstream.parse("dreame/protocol.py"),
+                                          "DreameVacuumDreameHomeCloudProtocol")
+        module = ast.parse("class Original: pass")
+        module.body[0].body = [n for n in source.body if getattr(n, "name", "") in
+                               ("get_device_event", "get_device_data")]
+        scope = {}
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        self.original.get_device_data = scope["Original"].get_device_data.__get__(self.original)
+        source = sync_upstream.parse("dreame/protocol.py")
+        module.body[0].body = [n for n in sync_upstream.find_class(
+            source, "DreameVacuumDreameHomeCloudProtocol").body
+            if getattr(n, "name", "") == "_handle_device_info"]
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), info := {"json": json})
+        entry = {"did": "1", "model": "m", "bindDomain": "x", "property": "", "masterUid": "u"}
+        info["Original"]._handle_device_info(self.original, entry)
+        self.assertEqual(Device.from_api(entry).owner, self.original._uid)
+        scope["Original"].get_device_event(self.original, "4.1", 50, None)
+        self.assertEqual(calls[0][0], protocol.base_url("eu") + protocol.HISTORY_PATH)
+        self.assertEqual(calls[0][1], json.dumps(protocol.sign(
+            protocol.event_params("u", "1", "eu", (4, 1), 50), 1700000000123),
+            separators=(",", ":")))
+
+        class Any_(int):
+            """Stands for the enums of the original: accepts every number."""
+
+            _value2member_map_ = range(200)
+
+        source = sync_upstream.find_class(sync_upstream.parse("dreame/types.py"),
+                                          "CleaningHistory")
+        names = {n.id for n in ast.walk(source) if isinstance(n, ast.Name)}
+        module = ast.Module([ast.ImportFrom("__future__", [ast.alias("annotations")], 0),
+                             source], [])
+        scope = {name: Any_ for name in names if name[0].isupper()}
+        scope |= {"json": json, "piid": "piid", "Dict": Dict, "PIID": lambda prop, _: prop,
+                  "datetime": mock.Mock(fromtimestamp=lambda value: value),
+                  "DreameVacuumProperty": mock.Mock(**{
+                      name: ids[1] for name, ids in codes.PROPERTY_IDS.items() if ids[0] == 4})}
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        items = [{"piid": p, "value": v} for p, v in {
+            1: 18, 2: 37, 3: 65, 4: 2, 6: 1, 8: 1766000000, 9: "file,key", 13: 0,
+            10: '{"cmc":2,"abnormal_end":"[25,1]"}'}.items()]
+        theirs, ours = scope["CleaningHistory"](items, {}), parse_cleaning(
+            "dreame.vacuum.r2469x", json.dumps(items))
+        self.assertEqual((ours.start, ours.minutes, ours.area, ours.file),
+                         (theirs.date, theirs.cleaning_time, theirs.cleaned_area,
+                          f"{theirs.object_name},{theirs.key}"))
+        self.assertEqual(
+            (ours.kind, ours.suction, ours.result, ours.reason, ours.method),
+            (codes.ACTIVITIES[theirs.status], codes.SUCTION_LEVELS[theirs.suction_level],
+             codes.CLEANING_RESULTS[theirs.cleaning_status],
+             codes.INTERRUPT_REASONS[theirs.task_interrupt_reason],
+             codes.CLEANUP_METHODS[theirs.cleanup_method]))
 
     def test_clear_warning(self):
         """The same warnings can be confirmed, with the same parameter."""

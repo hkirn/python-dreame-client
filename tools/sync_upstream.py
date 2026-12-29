@@ -35,6 +35,11 @@ ENUMS = {
     "DreameVacuumChargingStatus": "CHARGING",
     "DreameVacuumSuctionLevel": "SUCTION_LEVELS",
     "DreameVacuumSelfWashBaseStatus": "STATION_STATES",
+    "DreameVacuumSelfCleanFrequency": "MOP_WASH_KINDS",
+    "DreameVacuumStatus": "ACTIVITIES",
+    "CleaningStatus": "CLEANING_RESULTS",
+    "TaskInterruptReason": "INTERRUPT_REASONS",
+    "CleanupMethod": "CLEANUP_METHODS",
 }
 #: properties used by the library
 PROPERTIES = [
@@ -44,13 +49,16 @@ PROPERTIES = [
     "FILTER_LEFT", "FILTER_TIME_LEFT", "SENSOR_DIRTY_LEFT", "SENSOR_DIRTY_TIME_LEFT",
     "MOP_PAD_LEFT", "MOP_PAD_TIME_LEFT", "CUSTOMIZED_CLEANING", "AUTO_SWITCH_SETTINGS",
     "CLEANING_PROPERTIES", "WETNESS_LEVEL", "MAP_DATA", "FRAME_INFO", "OBJECT_NAME",
-    "OLD_MAP_DATA",
+    "OLD_MAP_DATA", "STATUS", "TASK_STATUS", "WATER_TANK", "DUST_COLLECTION",
+    "AUTO_EMPTY_STATUS", "CLEANING_START_TIME", "CLEAN_LOG_FILE_NAME", "CLEAN_LOG_STATUS",
+    "MAP_NAME",
 ]
 #: keys used by the library inside the property AUTO_SWITCH_SETTINGS
 SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER", "SELF_CLEAN_FREQUENCY"]
 #: actions used by the library
 ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE", "START_WASHING", "CLEAR_WARNING",
-           "REQUEST_MAP"]
+           "REQUEST_MAP", "START_AUTO_EMPTY", "RESET_MAIN_BRUSH", "RESET_SIDE_BRUSH",
+           "RESET_FILTER", "RESET_SENSOR", "RESET_MOP_PAD"]
 #: feature in codes.py -> capabilities of the original that imply it (as in the original
 #: function DreameVacuumDeviceCapability.load, except for what depends on properties)
 FEATURES = {
@@ -60,6 +68,10 @@ FEATURES = {
     "WETNESS_LEVEL": {"WETNESS_LEVEL"},
     "STATION_CLEANING": {"GEN5"},
     "NEW_MAP_FORMAT": {"MAP_V2"},
+    "AUTO_EMPTYING": {"AUTO_EMPTYING"},
+    "WASHLESS_BASE": {"WASHLESS_BASE"},
+    "CLEANGENIUS": {"CLEANGENIUS"},
+    "MOP_WASH_FREQUENCY": {"SELF_CLEAN_FREQUENCY"},
 }
 #: feature -> check of the capabilities; True = the model works in another way
 EXCLUDED = {
@@ -69,14 +81,20 @@ EXCLUDED = {
         or (("MOPPING_SETTINGS" in found or "MOPPING_TYPE" in found)
             and found.get("CLEANING_ROUTE") != 1)),
     "STATION_CLEANING": lambda found: "WASHLESS_BASE" in found,
+    # other limits of the interval
+    "MOP_WASH_FREQUENCY": lambda found: any(
+        name in found for name in ("WASHLESS_BASE", "SMALL_WATER_TANK", "MOP_CLEAN_FREQUENCY"))
+        or any(str(name).startswith(("SELF_CLEAN_TIME_", "SELF_CLEAN_AREA_")) for name in found),
 }
 #: file -> class -> functions re-implemented by hand
 WATCHED = {
     "dreame/protocol.py": {"DreameVacuumDreameHomeCloudProtocol": [
         "login", "request", "send", "get_devices", "get_api_url", "_api_call", "_auth_failure",
-        "_base_headers", "_auth_headers", "_spliced", "_signed", "_s"],
+        "_base_headers", "_auth_headers", "_spliced", "_signed", "_s", "get_device_event",
+        "get_device_data", "get_interim_file_url", "_handle_device_info"],
         "DreameVacuumProtocol": ["action", "set_property", "_set_properties"]},
-    "dreame/types.py": {"DreameVacuumDeviceCapability": ["load"]},
+    "dreame/types.py": {"DreameVacuumDeviceCapability": ["load"],
+                        "CleaningHistory": ["__init__"]},
     "dreame/device.py": {
         "DreameVacuumDevice": ["split_group_value", "_cleaning_mode_changed", "_faults_changed",
                                "_request_properties", "start", "pause", "stop",
@@ -85,17 +103,23 @@ WATCHED = {
                                "set_suction_level", "_update_suction_level",
                                "set_auto_switch_property", "_auto_switch_settings_changed",
                                "clear_warning", "start_station_cleaning", "start_self_wash_base",
-                               "start_washing",
+                               "start_washing", "start_drying", "stop_drying",
+                               "set_self_clean_frequency", "set_self_clean_value",
+                               "_update_self_clean_value", "_calculate_self_clean_area_limits",
+                               "_request_cleaning_history",
                                "set_wetness_level", "_update_water_level",
                                "_wetness_level_changed"],
         "DreameVacuumDeviceStatus": ["state", "error", "charging_status", "suction_level",
                                      "self_wash_base_status", "max_suction_power",
                                      "cleangenius_cleaning", "customized_cleaning",
                                      "has_warning", "station_cleaning", "docked",
-                                     "washing_paused",
+                                     "washing_paused", "washing_available", "drying_available",
+                                     "dust_collection_available", "started",
+                                     "water_tank_or_mop_installed",
                                      "wetness_level", "self_clean_frequency"]},
     "dreame/map.py": {
         "DreameMapVacuumMapManager": ["_request_map", "_request_i_map", "_get_object_file_data",
+                                      "get_history_map",
                                       "map_version"],
         "DreameVacuumMapDecoder": ["decode_map_partial", "decode_map_data_from_partial"]},
 }

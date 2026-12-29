@@ -21,6 +21,8 @@ jedem Python-Programm.
 - Start, Pause, Stopp, zurück zur Station, Orten
 - Reinigungsmodus und Saugstufe einstellen
 - Karte mit Räumen lesen und als Zeichnung speichern
+- Häufigkeit der Moppwäsche einstellen, Station entleeren, waschen und trocknen lassen
+- Letzte Reinigungen mit ihren Karten lesen
 - Asynchron, nur eine direkte Abhängigkeit (`httpx`), kein Home Assistant
 - Das Passwort muss nicht gespeichert werden: Die Anmeldung wird über Tokens erneuert
 
@@ -108,9 +110,16 @@ Sendet **einen** Befehl und zeigt drei Sekunden später den Zustand.
 | `locate` | gibt einen Ton aus, der Roboter fährt nicht |
 | `clean-station` | startet das Programm zum Reinigen der Waschplatte; nur an der Station, **der Roboter fährt eventuell heraus** |
 | `continue-washing` | setzt die Moppwäsche nach einer Unterbrechung fort, z. B. bei leerem Wassertank |
+| `empty-dust-box` | leert den Staubbehälter in die Station; **laut** |
+| `wash-mops`, `dry-mops`, `stop-drying` | wäscht die Mopps, startet oder beendet das Trocknen |
+| `reset TEIL` | setzt den Zähler von `main_brush`, `side_brush`, `filter`, `sensors` oder `mop_pad` nach dem Wechsel oder Reinigen auf 100 % zurück; fragt vorher nach, **nicht umkehrbar** |
 | `clear-warning` | bestätigt den gemeldeten Hinweis, z. B. die Erinnerung an die Waschplatte |
 
-Genauso lassen sich drei Einstellungen ändern. Der Roboter fährt dabei nicht:
+Die Befehle für die Station werden nur gesendet, wenn der Roboter ohne Aufgabe in ihr steht.
+Danach fragt `dreame-control` bis zu 20 Sekunden lang, ob die Station begonnen hat. Meldet der
+Roboter das nicht, ist der Exit-Code 1; dann erst nach der Station sehen und danach neu versuchen.
+
+Genauso lassen sich Einstellungen ändern. Der Roboter fährt dabei nicht:
 
 ```bash
 .venv/bin/dreame-control mode sweeping
@@ -121,10 +130,11 @@ Genauso lassen sich drei Einstellungen ändern. Der Roboter fährt dabei nicht:
 | `mode` | `sweeping`, `mopping`, `sweeping_and_mopping`, `mopping_after_sweeping` |
 | `suction` | `quiet`, `standard`, `strong`, `turbo`; schaltet auch die maximale Saugkraft aus |
 | `humidity` | `slightly_dry`, `moist`, `wet`; `wet` wird abgelehnt, wenn die Mopps zu selten gewaschen werden |
+| `mop-washing` | wie oft die Mopps während einer Reinigung gewaschen werden: `area:15` (alle 15 m², 10 bis 35), `time:20` (alle 20 min, 10 bis 50) oder `room` (nach jedem Raum). Bei der Feuchte `wet` höchstens 20 |
 
-Sie gelten für die nächste Reinigung. Den Modus nicht während einer Reinigung ändern.
+Sie gelten für die nächste Reinigung. `mode` und `mop-washing` nicht während einer Reinigung ändern.
 Solange in der Dreamehome-App **CleanGenius** oder **Einstellungen pro Raum** aktiv
-sind, übergeht der Roboter alle drei; `dreame-control` und `dreame-status` zeigen das an.
+sind, übergeht der Roboter Modus, Saugstufe und Feuchte; `dreame-control` und `dreame-status` zeigen das an.
 Exit-Code 1 bedeutet auch, dass der Roboter eine Einstellung angenommen hat, aber noch
 den alten Wert meldet.
 
@@ -150,6 +160,18 @@ wie oben.
 
 Die Datei zeigt den Grundriss deiner Wohnung und ist nur für den eigenen Benutzer lesbar. Eine
 vorhandene Datei wird überschrieben. Nicht an öffentliche Fehlerberichte anhängen.
+
+### dreame-history
+
+```bash
+.venv/bin/dreame-history
+.venv/bin/dreame-history --map 1 ~/reinigung.svg
+```
+
+Zeigt bis zu 30 beendete Reinigungen, die neueste zuerst: Beginn, Fläche, Dauer, Art und Ergebnis.
+`--map NUMMER DATEI` speichert die Karte einer Reinigung wie `dreame-map`. `--json` gibt alle
+aufgezeichneten Werte ohne den Namen der Kartendatei aus. Die Daten kommen aus der Cloud, der
+Roboter wird nicht gefragt. Die übrigen Optionen wirken wie oben.
 
 ### Exit-Codes
 
@@ -189,10 +211,17 @@ asyncio.run(main())
 | `get_status(device)` | `VacuumStatus`, siehe unten; mit `consumables=False` in der halben Zeit |
 | `get_consumables(device)` | nur die Verschleißteile, sie ändern sich langsam |
 | `get_map(device)` | `VacuumMap`, siehe unten; braucht meist drei Anfragen |
+| `get_history(device, limit=30)` | Liste von `Cleaning`, die neueste zuerst |
+| `get_cleaning_map(device, cleaning)` | `VacuumMap` dazu, wenn `cleaning.file` gesetzt ist |
+| `get_station_tasks(device)` | was die Station gerade kann: Namen aus `STATION_TASKS` (`empty`, `wash`, `dry`, `stop_drying`) |
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
 | `start_station_cleaning(device)` | siehe `can_clean_station(device)`; der Roboter muss an der Station stehen |
 | `continue_washing(device)` | setzt fort, wenn `status.station` `paused` ist; `start` passt dann nicht |
+| `start_station_task(device, task)` | nur für eine Aufgabe, die `get_station_tasks` gerade genannt hat |
+| `wait_for_station_task(device, task, timeout=20)` | danach: `True`, sobald der Roboter den Beginn meldet; liest nur |
+| `reset_consumable(device, name)` | setzt einen Zähler auf 100 % zurück; `name` wie in `status.consumables` |
+| `set_mop_washing(device, kind, interval)` | Einstellung; `kind` aus `MOP_WASH_KINDS` (`area`, `time`, `room`), siehe `can_set_mop_washing(device.model)` und `mop_wash_limits(device.model, kind, status.wetness)` |
 | `clear_warning(device, error_code)` | bestätigt einen Hinweis, wenn `status.clearable` gilt |
 | `set_mop_humidity(device, level)` | Einstellung; Namen in `mop_humidity_levels(device.model)` |
 | `set_cleaning_mode(device, mode)`, `set_suction(device, level)` | Einstellungen; Namen in `cleaning_modes(device.model)` und `SUCTION_LEVELS` |
@@ -214,6 +243,7 @@ Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen 
 | `suction` | `quiet`, `standard`, `strong`, `turbo` |
 | `max_suction` | der Roboter saugt mit maximaler Kraft statt mit `suction` |
 | `mop_humidity`, `wetness` | `slightly_dry`, `moist`, `wet` und der genaue Wert (1 bis 32) |
+| `mop_wash_kind`, `mop_wash_interval` | `area` (m²), `time` (min), `room` oder `intelligent`; das Intervall nur bei den ersten beiden |
 | `cleangenius`, `room_settings` | aktiv = der Roboter übergeht `cleaning_mode` und `suction` |
 | `cleaned_area`, `cleaning_time` | m² und min der laufenden Reinigung; einige Zeit nach dem Ende wieder 0 |
 | `station` | was die Station mit den Mopps macht, z. B. `idle`, `washing`, `drying` |
@@ -221,6 +251,17 @@ Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen 
 | `raw` | `"siid.piid"` → Wert, wie ihn der Roboter sendet |
 
 Alle Namen stehen in [codes.py](src/dreame_client/codes.py).
+
+### Cleaning
+
+| Feld | Inhalt |
+|---|---|
+| `start`, `minutes`, `area` | Unix-Zeit in s, Dauer, m² |
+| `kind` | z. B. `cleaning` (alles), `segment_cleaning` (Räume), `zone_cleaning` |
+| `result`, `reason` | `completed`, `interrupted`, `manually_ended`, `failed`; Grund der Unterbrechung |
+| `method`, `suction`, `mop` | z. B. `cleangenius`; Saugstufe; ob Mopps angebracht waren |
+| `file` | Kartendatei in der Cloud (persönliche Daten) oder `None` |
+| `raw` | `"siid.piid"` → aufgezeichneter Wert |
 
 ### VacuumMap
 
@@ -293,7 +334,7 @@ Alle Fehler sind Unterklassen von `DreameError`.
   Wer die Datei hat, kann den Roboter steuern. `--forget-login` löscht die Datei,
   beendet aber nicht die Sitzung auf dem Server.
 - Eine Karte ist der Grundriss der Wohnung. Die Bibliothek speichert und protokolliert sie nicht.
-- `Device.id`, die Tokens und `raw` gehören nicht in öffentliche Fehlerberichte.
+- `Device.id`, `Device.owner`, `Cleaning.file`, die Tokens und `raw` gehören nicht in öffentliche Fehlerberichte.
 
 ## Bekannte Grenzen
 
@@ -310,6 +351,12 @@ Alle Fehler sind Unterklassen von `DreameError`.
   `return_to_dock` ihn zurück. `continue-washing` wurde nach einem leeren Wassertank
   ausprobiert: Die Reinigung lief weiter. `clear-warning` folgt dem Originalcode und wurde noch nicht
   ausprobiert.
+- `mop-washing` (alle drei Arten), die Befehle für die Station, der Verlauf und die Karte der
+  neuesten Reinigung wurden am echten Roboter ausprobiert und mit der App verglichen. Einige
+  Sekunden nach einem Befehl kann noch der alte Zustand gemeldet werden, und beim Leeren des
+  Staubbehälters bleibt `state` bei `drying`. Der Verlauf dieses Roboters enthält keine Saugstufe.
+  `reset` folgt dem Originalcode und wurde noch nicht ausprobiert. Die
+  Karte einer acht Wochen alten Reinigung war noch abrufbar.
 - Der getestete Roboter meldet keinen Wert für die Wischpads.
 - Wie lange eine gespeicherte Anmeldung ohne Nutzung gültig bleibt, ist unbekannt.
 - Die Karte des echten Roboters wurde mit der App verglichen, auch während einer Reinigung:
@@ -318,7 +365,7 @@ Alle Fehler sind Unterklassen von `DreameError`.
   zweimal wiederholt. Teppiche, Sperrzonen, Möbel und Hindernisse werden nicht
   ausgewertet.
 - Noch nicht enthalten: einzelne Räume reinigen, andere Einstellungen,
-  Live-Updates, Reinigungsverlauf.
+  Live-Updates.
 
 ## Probleme melden
 
@@ -348,7 +395,7 @@ ohne das Submodul übersprungen.
 | `src/dreame_client/models.py` | Datenklassen, Umwandlung der Rohwerte |
 | `src/dreame_client/codes.py` | Namen und IDs, **generiert** |
 | `src/dreame_client/map.py` | Auswertung und Zeichnung der Karte |
-| `src/dreame_client/cli.py` | `dreame-status`, `dreame-control`, `dreame-map` |
+| `src/dreame_client/cli.py` | `dreame-status`, `dreame-control`, `dreame-map`, `dreame-history` |
 | `tools/sync_upstream.py` | übernimmt Änderungen des Originals |
 | `third_party/dreame-vacuum` | Originalprojekt (Submodul), wird nie verändert |
 

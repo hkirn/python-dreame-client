@@ -29,7 +29,11 @@ DEFAULT_TENANT = "000000"
 
 LOGIN_PATH = "/dreame-auth/oauth/token"
 DEVICES_PATH = "/dreame-user-iot/iotuserbind/device/listV2"
+HISTORY_PATH = "/dreame-user-iot/iotstatus/history"
 FILE_URL_PATH = "/dreame-user-iot/iotfile/getDownloadUrl"
+
+#: Earliest time of recorded events that the original asks for, Unix time in s
+HISTORY_START = 1687019188
 
 FORM = "application/x-www-form-urlencoded"
 JSON = "application/json"
@@ -165,6 +169,25 @@ def property_params(did: str, siid: int, piid: int, value: Any) -> list[dict[str
         Parameters of the method "set_properties".
     """
     return [{"did": did, "siid": siid, "piid": piid, "value": value}]
+
+
+def event_params(
+    uid: str, did: str, region: str, key: tuple[int, int], limit: int
+) -> dict[str, Any]:
+    """Build the parameters to read what the cloud has recorded about a property.
+
+    Args:
+        uid: User id of the owner of the robot, field "masterUid" of the device list.
+        did: Device id.
+        region: Server region.
+        key: (siid, piid) of the property.
+        limit: Largest number of entries.
+
+    Returns:
+        Parameters for HISTORY_PATH.
+    """
+    return {"uid": uid, "did": did, "from": HISTORY_START, "limit": limit, "siid": str(key[0]),
+            "region": region, "type": 3, "eiid": str(key[1])}
 
 
 def password_body(username: str, password: str) -> str:
