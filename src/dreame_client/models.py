@@ -26,6 +26,7 @@ PROPERTIES: dict[str, tuple[int, int]] = {
     "room_settings": _IDS["CUSTOMIZED_CLEANING"],
     "switches": _IDS["AUTO_SWITCH_SETTINGS"],
     "wetness": _IDS["WETNESS_LEVEL"],
+    "detergent": _IDS["DETERGENT_STATUS"],
 }
 
 #: name -> ((siid, piid) of the percentage, (siid, piid) of the hours left)
@@ -208,6 +209,8 @@ class VacuumStatus:
             a while after the end and then resets it to 0.
         cleaning_time: Duration in min of the current cleaning, reset like cleaned_area.
         station: What the station does with the mops, e.g. "drying".
+        detergent: "installed", "low_detergent" (refill it soon; the robot reports no error
+            for this) or "disabled"; None if the station of the model has none.
         consumables: Name of the wearing part -> remaining life.
         raw: "siid.piid" -> value exactly as sent by the robot.
     """
@@ -231,6 +234,7 @@ class VacuumStatus:
     cleaned_area: int | None
     cleaning_time: int | None
     station: str | None
+    detergent: str | None
     consumables: dict[str, Consumable]
     raw: dict[str, Any]
 
@@ -755,6 +759,12 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         if wash_kind in ("area", "time"):
             interval = raw["cleaning_mode"] >> 8 & 0xFF or None
 
+    detergent = None
+    if _code(model) in codes.MODEL_FEATURES["DETERGENT"]:
+        detergent = _name(codes.DETERGENT_STATES, raw["detergent"])
+        if detergent == "not_supported":
+            detergent = None
+
     error_code = _error_code(values, model, charging in ("charging", "charging_completed"))
     return VacuumStatus(
         state=_name(codes.STATES, raw["state"]),
@@ -776,6 +786,7 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         cleaned_area=raw["cleaned_area"],
         cleaning_time=raw["cleaning_time"],
         station=_name(codes.STATION_STATES, raw["station"]),
+        detergent=detergent,
         consumables=parse_consumables(values),
         raw={f"{s}.{p}": value for (s, p), value in sorted(values.items())},
     )

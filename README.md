@@ -243,6 +243,7 @@ A value the robot did not report is `None`. Unknown numbers appear as
 | `cleangenius`, `room_settings` | on = the robot ignores `cleaning_mode` and `suction` |
 | `cleaned_area`, `cleaning_time` | m² and min of the current cleaning; reset to 0 some time after the end |
 | `station` | what the station does with the mops, e.g. `idle`, `washing`, `drying` |
+| `detergent` | `installed`, `low_detergent` (refill it soon) or `disabled` |
 | `consumables` | name → `Consumable(percent, hours)` |
 | `raw` | `"siid.piid"` → value as sent by the robot |
 

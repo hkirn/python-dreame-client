@@ -74,6 +74,15 @@ class ParseTest(unittest.TestCase):
         for args in ((0,), (None,), (16, "dreame.vacuum.new")):
             self.assertEqual(read(*args), (None, None))
 
+    def test_detergent(self):
+        """A low level is reported apart from the errors; other models show nothing."""
+        for value, name in ((0, "installed"), (1, "disabled"), (2, "low_detergent"),
+                            (20, None), (None, None), (7, "unknown_7")):
+            status = parse_status(GEN2, {(27, 4): value, (2, 2): 0})
+            self.assertEqual((status.detergent, status.error), (name, None), value)
+        for model in ("dreame.vacuum.new", "other.vacuum.r2469x"):
+            self.assertIsNone(parse_status(model, {(27, 4): 2}).detergent)
+
     def test_model_tables(self):
         """All models are included and the tables have the expected form."""
         features = codes.MODEL_FEATURES

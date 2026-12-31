@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 – 2026-12-31
+
+- `VacuumStatus.detergent` tells when the station runs out of detergent; the robot reports no error
+  for this
+
 ## 0.9.0 – 2026-12-29
 
 - Mop washing: `VacuumStatus.mop_wash_kind` and `mop_wash_interval`,

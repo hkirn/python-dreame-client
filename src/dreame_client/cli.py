@@ -133,6 +133,7 @@ def _text(device: Device, status: VacuumStatus | None) -> str:
         ("Cleaned area", unit(status.cleaned_area, "m²")),
         ("Cleaning time", unit(status.cleaning_time, "min")),
         ("Mop station", words(status.station)),
+        ("Detergent", words(status.detergent)),
     ]
     for name, part in status.consumables.items():
         values = [unit(part.percent, "%"), unit(part.hours, "h left")]

@@ -247,6 +247,7 @@ Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen 
 | `cleangenius`, `room_settings` | aktiv = der Roboter übergeht `cleaning_mode` und `suction` |
 | `cleaned_area`, `cleaning_time` | m² und min der laufenden Reinigung; einige Zeit nach dem Ende wieder 0 |
 | `station` | was die Station mit den Mopps macht, z. B. `idle`, `washing`, `drying` |
+| `detergent` | `installed`, `low_detergent` (bald nachfüllen) oder `disabled` |
 | `consumables` | Name → `Consumable(percent, hours)` |
 | `raw` | `"siid.piid"` → Wert, wie ihn der Roboter sendet |
 

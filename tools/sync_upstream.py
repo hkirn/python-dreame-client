@@ -40,6 +40,7 @@ ENUMS = {
     "CleaningStatus": "CLEANING_RESULTS",
     "TaskInterruptReason": "INTERRUPT_REASONS",
     "CleanupMethod": "CLEANUP_METHODS",
+    "DreameVacuumDetergentStatus": "DETERGENT_STATES",
 }
 #: properties used by the library
 PROPERTIES = [
@@ -51,7 +52,7 @@ PROPERTIES = [
     "CLEANING_PROPERTIES", "WETNESS_LEVEL", "MAP_DATA", "FRAME_INFO", "OBJECT_NAME",
     "OLD_MAP_DATA", "STATUS", "TASK_STATUS", "WATER_TANK", "DUST_COLLECTION",
     "AUTO_EMPTY_STATUS", "CLEANING_START_TIME", "CLEAN_LOG_FILE_NAME", "CLEAN_LOG_STATUS",
-    "MAP_NAME",
+    "MAP_NAME", "DETERGENT_STATUS",
 ]
 #: keys used by the library inside the property AUTO_SWITCH_SETTINGS
 SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER", "SELF_CLEAN_FREQUENCY"]
@@ -72,6 +73,7 @@ FEATURES = {
     "WASHLESS_BASE": {"WASHLESS_BASE"},
     "CLEANGENIUS": {"CLEANGENIUS"},
     "MOP_WASH_FREQUENCY": {"SELF_CLEAN_FREQUENCY"},
+    "DETERGENT": {"DOCK_STATUS"},
 }
 #: feature -> check of the capabilities; True = the model works in another way
 EXCLUDED = {
@@ -81,6 +83,7 @@ EXCLUDED = {
         or (("MOPPING_SETTINGS" in found or "MOPPING_TYPE" in found)
             and found.get("CLEANING_ROUTE") != 1)),
     "STATION_CLEANING": lambda found: "WASHLESS_BASE" in found,
+    "DETERGENT": lambda found: "NO_DETERGENT" in found,
     # other limits of the interval
     "MOP_WASH_FREQUENCY": lambda found: any(
         name in found for name in ("WASHLESS_BASE", "SMALL_WATER_TANK", "MOP_CLEAN_FREQUENCY"))
