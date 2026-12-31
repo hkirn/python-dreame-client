@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 – 2026-12-31
+
+- Fix: a warning without meaning for the robot, e.g. "remove mop", hid an error reported behind it
+- Fix: the reminder "remove mop" is shown for stations that do not wash the mops
+
 ## 0.10.0 – 2026-12-31
 
 - `VacuumStatus.detergent` tells when the station runs out of detergent; the robot reports no error

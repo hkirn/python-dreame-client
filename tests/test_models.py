@@ -74,6 +74,22 @@ class ParseTest(unittest.TestCase):
         for args in ((0,), (None,), (16, "dreame.vacuum.new")):
             self.assertEqual(read(*args), (None, None))
 
+    def test_hidden_fault(self):
+        """A number without meaning does not hide a real error behind it."""
+        for faults, number in (("68", 0), ("68,69", 69), ("69,68", 69), ("20, 68,107", 107),
+                               ("122,84", 85)):
+            values = {(2, 2): 68, (4, 18): faults, (4, 25): 0, (3, 2): 1}
+            self.assertEqual(parse_status(GEN2, values).error_code, number, faults)
+
+    def test_remove_mop(self):
+        """The reminder is only left out if the station washes the mops."""
+        washless = "dreame.vacuum." + min(codes.MODEL_FEATURES["WASHLESS_BASE"])
+        for model, station, error in ((GEN2, 0, None), (GEN2, None, "remove_mop"),
+                                      ("dreame.vacuum.p2009", None, "remove_mop"),
+                                      (washless, 0, "remove_mop")):
+            status = parse_status(model, {(2, 2): 68, (4, 18): "68", (4, 25): station})
+            self.assertEqual((status.error, status.warning), (error, error is not None), model)
+
     def test_detergent(self):
         """A low level is reported apart from the errors; other models show nothing."""
         for value, name in ((0, "installed"), (1, "disabled"), (2, "low_detergent"),

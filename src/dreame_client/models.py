@@ -706,20 +706,35 @@ def _error_code(values: dict[tuple[int, int], Any], model: str, charging: bool) 
         Error number, 0 = none, None = not reported.
     """
     ignored = codes.IGNORED_WARNINGS.get(_code(model), [])
+    legacy = _code(model) in codes.MODEL_FEATURES["LEGACY_WARNINGS"]
+    washes = (values.get(PROPERTIES["station"]) is not None
+              and _code(model) not in codes.MODEL_FEATURES["WASHLESS_BASE"])
+
+    def relevant(code: int) -> int:
+        """Translate a number of the robot.
+
+        Args:
+            code: Number as reported.
+
+        Returns:
+            Number in codes.ERRORS, 0 = has no meaning for this robot.
+        """
+        if code in ignored:
+            return 0
+        if legacy:
+            code = {84: 85, 85: 86}.get(code, code)     # numbered differently
+        if code == 68 and washes:           # "remove mop" with a station that washes them
+            return 0
+        if code in (84, 122) or (code == 20 and charging):  # placeholders / low while charging
+            return 0
+        return code
+
+    # each one is checked, so that a number without meaning does not hide the next one
+    for number in str(values.get(PROPERTIES["faults"]) or "").split(","):
+        if number.strip().isdigit() and (fault := relevant(int(number))):
+            return fault
     code = values.get(PROPERTIES["error"])
-    numbers = [n.strip() for n in str(values.get(PROPERTIES["faults"]) or "").split(",")]
-    faults = [int(n) for n in numbers if n.isdigit() and int(n) not in (0, *ignored)]
-    if faults:
-        code = faults[0]
-    if code in ignored:
-        return 0
-    if _code(model) in codes.MODEL_FEATURES["LEGACY_WARNINGS"]:
-        code = {84: 85, 85: 86}.get(code, code)     # numbered differently
-    if code == 68 and values.get(PROPERTIES["station"]) is not None:
-        code = 0                       # "remove mop" has no meaning with a washing station
-    if code in (84, 122) or (code == 20 and charging):  # placeholders / low while charging
-        code = 0
-    return code
+    return None if code is None else relevant(code)
 
 
 def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus:
