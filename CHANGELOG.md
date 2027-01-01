@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0 – 2027-01-01
+
+- `NoAnswerError`, a kind of `NoConnectionError`: the server was reached but did not answer in time
+
 ## 0.10.1 – 2026-12-31
 
 - Fix: a warning without meaning for the robot, e.g. "remove mop", hid an error reported behind it

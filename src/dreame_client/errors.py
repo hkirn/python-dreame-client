@@ -13,6 +13,10 @@ class NoConnectionError(DreameError):
     """The server could not be reached or did not answer in time."""
 
 
+class NoAnswerError(NoConnectionError):
+    """The server was reached but did not answer in time, e.g. because it is overloaded."""
+
+
 class ServerError(DreameError):
     """The server answered with an HTTP error or something that is not valid."""
 

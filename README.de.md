@@ -319,6 +319,7 @@ Alle Fehler sind Unterklassen von `DreameError`.
 |---|---|
 | `AuthError` | Passwort oder Sitzung abgelehnt; ein abgelehntes Passwort wird nicht erneut gesendet |
 | `NoConnectionError` | Server nicht erreichbar |
+| `NoAnswerError` | Server erreicht, aber keine rechtzeitige Antwort; ist auch ein `NoConnectionError` |
 | `ServerError`, `RateLimitedError` | unbrauchbare Antwort, zu viele Anfragen |
 | `RequestError` | die Cloud meldet einen Fehler (`code`) |
 | `DeviceUnavailableError` | der Roboter antwortet nicht, z. B. weil er offline ist |

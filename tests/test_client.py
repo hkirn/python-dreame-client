@@ -14,6 +14,7 @@ from dreame_client import (
     CommandError,
     DeviceUnavailableError,
     DreameCloud,
+    NoAnswerError,
     NoConnectionError,
     NotConfirmedError,
     NotSupportedError,
@@ -202,9 +203,13 @@ class ClientTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_permanent_failures(self):
         """Network errors and 429 become errors of the library."""
-        self.server.failures = [httpx.ReadTimeout("x")] * 3
-        with self.assertRaises(NoConnectionError):
-            await self.cloud().list_vacuums()
+        for failure, error in ((httpx.ReadTimeout, NoAnswerError),
+                               (httpx.ConnectTimeout, NoConnectionError),
+                               (httpx.ConnectError, NoConnectionError)):
+            self.server.failures = [failure("x")] * 3
+            with self.assertRaises(NoConnectionError) as caught:
+                await self.cloud().list_vacuums()
+            self.assertIs(type(caught.exception), error)
         self.server.failures = [httpx.Response(429)]
         with self.assertRaises(RateLimitedError):
             await self.cloud().list_vacuums()

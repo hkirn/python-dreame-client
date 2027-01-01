@@ -314,6 +314,7 @@ Every error is a subclass of `DreameError`.
 |---|---|
 | `AuthError` | password or session refused; a refused password is not sent again |
 | `NoConnectionError` | server not reachable |
+| `NoAnswerError` | server reached, but no answer in time; is also a `NoConnectionError` |
 | `ServerError`, `RateLimitedError` | unusable answer, too many requests |
 | `RequestError` | the cloud reported an error (`code`) |
 | `DeviceUnavailableError` | the robot did not answer, e.g. it is offline |

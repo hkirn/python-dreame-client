@@ -17,6 +17,7 @@ from .errors import (
     AuthError,
     CommandError,
     DeviceUnavailableError,
+    NoAnswerError,
     NoConnectionError,
     NotConfirmedError,
     NotSupportedError,
@@ -76,6 +77,18 @@ TASK_POLL_SECONDS = 2.0
 MAX_MAP_FILE = 8 * 1024 * 1024
 #: Request for a complete map (FRAME_INFO)
 _MAP_REQUEST = '{"req_type":1,"frame_type":"I","force_type":1}'
+
+
+def _no_connection(error: httpx.TransportError) -> type[NoConnectionError]:
+    """Choose the error for a request without an answer.
+
+    Args:
+        error: What httpx reported.
+
+    Returns:
+        NoAnswerError if the connection worked but the server stayed silent.
+    """
+    return NoAnswerError if isinstance(error, httpx.ReadTimeout) else NoConnectionError
 
 
 class DreameCloud:
@@ -245,7 +258,7 @@ class DreameCloud:
             Answer with any HTTP status except the ones reported as error.
 
         Raises:
-            NoConnectionError: No answer.
+            NoConnectionError: Server not reached; NoAnswerError: it did not answer in time.
             RateLimitedError: HTTP 429.
         """
         headers = protocol.headers(self._username, self._visitor, session, content_type)
@@ -262,7 +275,7 @@ class DreameCloud:
             except httpx.TransportError as ex:
                 result = type(ex).__name__
                 if delay is None:
-                    raise NoConnectionError(f"{type(ex).__name__}: {ex}") from ex
+                    raise _no_connection(ex)(f"{type(ex).__name__}: {ex}") from ex
             else:
                 if response.status_code == 429:
                     raise RateLimitedError("too many requests (HTTP 429)")
@@ -572,7 +585,7 @@ class DreameCloud:
 
         Raises:
             ServerError: The file is not available.
-            NoConnectionError: No answer.
+            NoConnectionError: Server not reached; NoAnswerError: it did not answer in time.
         """
         url = await self._call(protocol.FILE_URL_PATH, {
             "did": device.id, "model": device.model, "filename": name, "region": self._region})
@@ -597,7 +610,7 @@ class DreameCloud:
                 result = type(ex).__name__
                 if delay is None:
                     # without the text, it could contain the address
-                    raise NoConnectionError(result) from None
+                    raise _no_connection(ex)(result) from None
             finally:
                 if self._on_request:
                     self._on_request(
