@@ -378,6 +378,7 @@ PROPERTY_IDS = {
     "CLEAN_LOG_STATUS": (4, 13),
     "MAP_NAME": (4, 43),
     "DETERGENT_STATUS": (27, 4),
+    "WATER_VOLUME": (4, 5),
 }
 
 #: setting -> key inside the property AUTO_SWITCH_SETTINGS
@@ -403,6 +404,7 @@ ACTION_IDS = {
     "RESET_FILTER": (11, 1),
     "RESET_SENSOR": (16, 1),
     "RESET_MOP_PAD": (18, 1),
+    "START_CUSTOM": (4, 1),
 }
 
 #: feature -> models that have it, without the prefix "dreame.vacuum."

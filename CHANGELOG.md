@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0 – 2027-01-02
+
+- `clean_rooms(device, rooms, repeat=1)` cleans single rooms; `dreame-control clean-rooms 1,3`
+- `VacuumMap.saved` tells whether the rooms of the map can be cleaned one by one
+
 ## 0.11.0 – 2027-01-01
 
 - `NoAnswerError`, a kind of `NoConnectionError`: the server was reached but did not answer in time

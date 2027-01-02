@@ -8,7 +8,7 @@ import logging
 import random
 import secrets
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import httpx
 
@@ -28,6 +28,7 @@ from .errors import (
 from .map import VacuumMap, decode_map
 from .models import (
     RESET_ACTIONS,
+    ROOM_KEYS,
     STATION_KEYS,
     STATION_TASKS,
     SUCTION_LEVELS,
@@ -47,6 +48,7 @@ from .models import (
     parse_cleaning,
     parse_consumables,
     parse_status,
+    rooms_value,
     station_task_started,
     station_tasks,
     status_keys,
@@ -75,6 +77,8 @@ MAP_RETRY_DELAYS = (2.0, 4.0)
 TASK_POLL_SECONDS = 2.0
 #: Larger map files are refused (bytes)
 MAX_MAP_FILE = 8 * 1024 * 1024
+#: What START_CUSTOM begins: single rooms
+_ROOM_CLEANING = next(n for n, name in codes.ACTIVITIES.items() if name == "segment_cleaning")
 #: Request for a complete map (FRAME_INFO)
 _MAP_REQUEST = '{"req_type":1,"frame_type":"I","force_type":1}'
 
@@ -632,6 +636,28 @@ class DreameCloud:
         """
         await self._command(device, "START")
 
+    async def clean_rooms(self, device: Device, rooms: Iterable[int], repeat: int = 1) -> None:
+        """Clean single rooms with the current settings.
+
+        Only for a robot without a task and for rooms of a current map from :meth:`get_map`
+        with ``saved``; the caller has to check that. :meth:`start` continues it after a
+        pause. CleanGenius and settings per room replace suction and mop humidity, see
+        :class:`VacuumStatus`.
+
+        Args:
+            device: Robot from :meth:`list_vacuums`.
+            rooms: Room.id of each room.
+            repeat: How often each room is cleaned, 1 to 3.
+
+        Raises:
+            ValueError: No room, a room twice or a wrong number; nothing was sent.
+            NotSupportedError: The robot did not report its settings; nothing was sent.
+            DreameError: As for :meth:`start`.
+        """
+        found = await self.get_properties(device, ROOM_KEYS)
+        value = rooms_value(device.model, found, rooms, repeat)
+        await self._command(device, "START_CUSTOM", value, _ROOM_CLEANING)
+
     async def pause(self, device: Device) -> None:
         """Pause the cleaning; :meth:`start` continues it.
 
@@ -801,13 +827,16 @@ class DreameCloud:
             raise NotSupportedError(f"number {error_code} cannot be confirmed")
         await self._command(device, "CLEAR_WARNING", f"[{value}]")
 
-    async def _command(self, device: Device, action: str, value: str | None = None) -> None:
+    async def _command(
+        self, device: Device, action: str, value: str | None = None, activity: int | None = None
+    ) -> None:
         """Send a command exactly once.
 
         Args:
             device: Robot that receives it.
             action: Name from codes.ACTION_IDS.
             value: Parameter of the action, sent as CLEANING_PROPERTIES.
+            activity: Number from codes.ACTIVITIES for START_CUSTOM, sent as STATUS.
 
         Raises:
             CommandError: The robot refused the command.
@@ -815,7 +844,8 @@ class DreameCloud:
             DreameError: Failure before sending, or the cloud reported an error.
         """
         await self.login()      # its failures happen before the command is sent
-        values = None if value is None else {codes.PROPERTY_IDS["CLEANING_PROPERTIES"][1]: value}
+        values = {codes.PROPERTY_IDS[name][1]: content for name, content in
+                  (("STATUS", activity), ("CLEANING_PROPERTIES", value)) if content is not None}
         params = protocol.action_params(device.id, *codes.ACTION_IDS[action], values)
         self._check(await self._send_once(device, "action", params))
 

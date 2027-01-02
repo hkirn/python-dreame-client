@@ -104,6 +104,7 @@ Sendet **einen** Befehl und zeigt drei Sekunden später den Zustand.
 | Befehl | Bedeutung |
 |---|---|
 | `start` | reinigt **alles** mit den aktuellen Einstellungen oder setzt nach einer Pause fort; der Roboter fährt los |
+| `clean-rooms IDS` | reinigt nur diese Räume mit den aktuellen Einstellungen, z. B. `clean-rooms 1,3`; die Nummern zeigt `dreame-map`, mit `--repeat 2` wird jeder Raum zweimal gereinigt (bis 3); der Roboter fährt los |
 | `pause` | hält die Reinigung an |
 | `stop` | beendet die Reinigung, der Roboter bleibt stehen, wo er ist |
 | `dock` | beendet die Reinigung, der Roboter fährt zur Station |
@@ -216,6 +217,7 @@ asyncio.run(main())
 | `get_station_tasks(device)` | was die Station gerade kann: Namen aus `STATION_TASKS` (`empty`, `wash`, `dry`, `stop_drying`) |
 | `get_properties(device, keys)` | Rohwerte zu Paaren `(siid, piid)` |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | Befehle |
+| `clean_rooms(device, rooms, repeat=1)` | einzelne Räume reinigen, angegeben durch `Room.id`; nur wenn die Karte `saved` meldet und der Roboter keine Aufgabe hat |
 | `start_station_cleaning(device)` | siehe `can_clean_station(device)`; der Roboter muss an der Station stehen |
 | `continue_washing(device)` | setzt fort, wenn `status.station` `paused` ist; `start` passt dann nicht |
 | `start_station_task(device, task)` | nur für eine Aufgabe, die `get_station_tasks` gerade genannt hat |
@@ -273,6 +275,7 @@ Alle Positionen sind in mm in den Koordinaten des Roboters; y wächst nach oben.
 | `rooms` | Liste von `Room`: `id`, `name` ("" = keiner), `kind` (z. B. `kitchen`), `number`, `x`, `y` für die Beschriftung, `area` in m² |
 | `robot`, `station` | `Position` mit `x`, `y`, `angle` oder `None` |
 | `tracks` | Weg des Roboters: Liste von `Track` mit `kind` und `points` |
+| `saved` | der Roboter hat die Karte gespeichert und weiß, wo er ist; nur dann lassen sich einzelne Räume reinigen |
 | `pixels`, `width`, `height` | ein Byte je Bildpunkt: `OUTSIDE`, `FLOOR`, `WALL` oder die `id` eines Raums |
 | `grid_size`, `left`, `top`, `rotation` | Größe eines Bildpunkts, Position des ersten, in der App gewählte Drehung |
 | `size`, `place(x, y)`, `rows()` | Größe der Zeichnung, Position darin, Zeilen der Bildpunkte; mit Drehung |

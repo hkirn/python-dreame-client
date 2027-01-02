@@ -17,6 +17,7 @@ from .errors import (
 from .map import FLOOR, OUTSIDE, WALL, Position, Room, Track, VacuumMap
 from .models import (
     CLEANING_MODES,
+    MAX_REPEAT,
     MOP_HUMIDITY_LEVELS,
     MOP_WASH_KINDS,
     STATION_TASKS,
@@ -34,11 +35,11 @@ from .models import (
     mop_wash_limits,
 )
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 __all__ = [
     "FLOOR", "OUTSIDE", "WALL", "Position", "Room", "Track", "VacuumMap",
-    "CLEANING_MODES", "MOP_HUMIDITY_LEVELS", "MOP_WASH_KINDS", "STATION_TASKS", "SUCTION_LEVELS",
+    "CLEANING_MODES", "MAX_REPEAT", "MOP_HUMIDITY_LEVELS", "MOP_WASH_KINDS", "STATION_TASKS", "SUCTION_LEVELS",
     "AuthError", "Cleaning", "CommandError", "Consumable", "Device",
     "DeviceUnavailableError", "DreameCloud", "DreameError", "NoAnswerError",
     "NoConnectionError",

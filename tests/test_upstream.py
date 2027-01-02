@@ -32,6 +32,7 @@ from dreame_client.models import (
     mop_wash_limits,
     parse_cleaning,
     parse_status,
+    rooms_value,
     warning_value,
     wash_kind_number,
     wetness_value,
@@ -373,6 +374,42 @@ class UpstreamTest(unittest.TestCase):
                     self.assertEqual(
                         cleaning_mode_value("dreame.vacuum.r2469x", current, mode),
                         obj._update_cleaning_mode(number))
+
+    def test_clean_rooms(self):
+        """The same parameters for all mop humidities, for old and new robots."""
+        source = sync_upstream.find_class(sync_upstream.parse("dreame/device.py"),
+                                          "DreameVacuumDevice")
+        module = ast.parse("class DreameVacuumDevice: pass")
+        names = {"clean_segment", "start_custom", "_wetness_level_changed"}
+        module.body[0].body = [n for n in source.body if getattr(n, "name", "") in names]
+        prop, state = mock.Mock(STATUS=1, CLEANING_PROPERTIES=10), mock.Mock()
+        state.SEGMENT_CLEANING.value = 18
+        scope = {"DreameVacuumProperty": prop, "DreameVacuumStatus": state, "json": json,
+                 "DreameVacuumAction": mock.Mock(), "DreameVacuumTaskStatus": mock.Mock(),
+                 "PIID": lambda number, _: number, "copy": copy, "Any": Any}
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        for wetness in (1, 5, 6, 16, 26, 27, 32):
+            for custom in (0, None):
+                obj = scope["DreameVacuumDevice"]()
+                obj.capability = mock.Mock(customized_cleaning=custom is not None,
+                                           mop_clean_frequency=False, cruising=True)
+                obj.status = mock.Mock(draining=False, self_repairing=False, fast_mapping=False,
+                                       current_map=None, wetness_level=wetness)
+                obj.status.suction_level.value = 1
+                obj._wetness_level_changed()
+                obj.status.water_volume.value = obj.status.mop_pad_humidity
+                obj.property_mapping = {}
+                for name in ("schedule_update", "get_status_properties", "_update_status",
+                             "_update_property"):
+                    setattr(obj, name, mock.Mock())
+                obj.call_action = mock.Mock(return_value={"code": 0})
+                obj.clean_segment([3, 1], 2)
+                values = {(4, 4): 1, (4, 25): 0, (28, 1): wetness}
+                if custom is not None:
+                    values[4, 26] = custom
+                ours = rooms_value("dreame.vacuum.r2469x", values, [3, 1], 2)
+                self.assertEqual(obj.call_action.call_args.args[1],
+                                 protocol.action_params("1", 4, 1, {1: 18, 10: ours})["in"])
 
     def test_set_property(self):
         """Parameters to change a property."""

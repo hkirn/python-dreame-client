@@ -52,14 +52,14 @@ PROPERTIES = [
     "CLEANING_PROPERTIES", "WETNESS_LEVEL", "MAP_DATA", "FRAME_INFO", "OBJECT_NAME",
     "OLD_MAP_DATA", "STATUS", "TASK_STATUS", "WATER_TANK", "DUST_COLLECTION",
     "AUTO_EMPTY_STATUS", "CLEANING_START_TIME", "CLEAN_LOG_FILE_NAME", "CLEAN_LOG_STATUS",
-    "MAP_NAME", "DETERGENT_STATUS",
+    "MAP_NAME", "DETERGENT_STATUS", "WATER_VOLUME",
 ]
 #: keys used by the library inside the property AUTO_SWITCH_SETTINGS
 SWITCHES = ["CLEANGENIUS", "MAX_SUCTION_POWER", "SELF_CLEAN_FREQUENCY"]
 #: actions used by the library
 ACTIONS = ["START", "PAUSE", "STOP", "CHARGE", "LOCATE", "START_WASHING", "CLEAR_WARNING",
            "REQUEST_MAP", "START_AUTO_EMPTY", "RESET_MAIN_BRUSH", "RESET_SIDE_BRUSH",
-           "RESET_FILTER", "RESET_SENSOR", "RESET_MOP_PAD"]
+           "RESET_FILTER", "RESET_SENSOR", "RESET_MOP_PAD", "START_CUSTOM"]
 #: feature in codes.py -> capabilities of the original that imply it (as in the original
 #: function DreameVacuumDeviceCapability.load, except for what depends on properties)
 FEATURES = {
@@ -99,7 +99,8 @@ WATCHED = {
     "dreame/types.py": {"DreameVacuumDeviceCapability": ["load"],
                         "CleaningHistory": ["__init__"]},
     "dreame/device.py": {
-        "DreameVacuumDevice": ["split_group_value", "_cleaning_mode_changed", "_faults_changed",
+        "DreameVacuumDevice": ["clean_segment", "start_custom",
+                               "split_group_value", "_cleaning_mode_changed", "_faults_changed",
                                "_request_properties", "start", "pause", "stop",
                                "return_to_base", "locate", "combine_group_value",
                                "set_cleaning_mode", "_update_cleaning_mode",

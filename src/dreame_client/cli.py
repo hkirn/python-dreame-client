@@ -17,9 +17,10 @@ from typing import Any, Awaitable, Callable
 
 from .client import DreameCloud
 from .errors import AuthError, DreameError, NotConfirmedError
-from .map import VacuumMap
+from .map import Room, VacuumMap
 from .models import (
     CLEANING_MODES,
+    MAX_REPEAT,
     MOP_HUMIDITY_LEVELS,
     RESET_ACTIONS,
     SUCTION_LEVELS,
@@ -169,6 +170,7 @@ TASKS = {"empty-dust-box": "empty", "wash-mops": "wash", "dry-mops": "dry",
 #: Commands with a value -> (form of the value, help)
 WITH_VALUE = {
     "mop-washing": ("area:M2, time:MIN or room", "how often the mops are washed while cleaning"),
+    "clean-rooms": ("ids of rooms from dreame-map, e.g. 1,3", "clean only these rooms"),
     "reset": (", ".join(RESET_ACTIONS), "set the counter of a wearing part back to 100 %"),
 }
 #: Waiting time (s) after a command before the state is read
@@ -280,6 +282,42 @@ async def _reset(cloud: DreameCloud, device: Device, name: str) -> str | None:
     return None
 
 
+async def _clean_rooms(
+    cloud: DreameCloud, device: Device, value: str, repeat: int
+) -> str | None:
+    """Clean single rooms after checking the map and the state.
+
+    Args:
+        cloud: Client.
+        device: The robot.
+        value: E.g. "1,3", checked by the parser.
+        repeat: How often each room is cleaned.
+
+    Returns:
+        None, or why nothing was sent.
+
+    Raises:
+        DreameError: See DreameCloud.
+    """
+    chosen = [int(number) for number in value.split(",")]
+    current = await cloud.get_map(device)
+    names = {room.id: _room_name(room) for room in current.rooms}
+    if not current.saved:
+        return "the robot has no saved map or does not know where it is on it"
+    unknown = [number for number in chosen if number not in names]
+    if unknown or len(set(chosen)) != len(chosen):
+        return "choose each room once: " + ", ".join(f"{n} {name}" for n, name in names.items())
+    status = await cloud.get_status(device, consumables=False)
+    if (status.state not in _AT_STATION or status.station not in (None, *_STATION_FREE)
+            or (status.error and not status.warning)):
+        return (f"the robot must not have a task or an error (state {status.state}, "
+                f"station {status.station}, error {status.error})")
+    await cloud.clean_rooms(device, chosen, repeat)
+    print("Rooms: " + ", ".join(names[number] for number in chosen)
+          + (f", {repeat} times" if repeat > 1 else ""))
+    return None
+
+
 async def _set_washing(cloud: DreameCloud, device: Device, value: str) -> str | None:
     """Set how often the mops are washed.
 
@@ -322,6 +360,8 @@ async def _control(cloud: DreameCloud, args: argparse.Namespace) -> int:
     else:
         if args.command == "reset":
             problem = await _reset(cloud, device, args.value)
+        elif args.command == "clean-rooms":
+            problem = await _clean_rooms(cloud, device, args.value, args.repeat)
         elif args.command == "mop-washing":
             problem = await _set_washing(cloud, device, args.value)
         else:
@@ -389,6 +429,15 @@ async def _map(cloud: DreameCloud, args: argparse.Namespace) -> int:
     return _save_map(await cloud.get_map(device), args.file)
 
 
+def _room_name(room: Room) -> str:
+    """Name a room for the terminal.
+
+    Args:
+        room: Room of a map.
+    """
+    return room.name or f"{room.kind.replace('_', ' ')} {room.number}"
+
+
 def _save_map(result: VacuumMap, file: str) -> int:
     """Save a map as a drawing and describe it.
 
@@ -413,8 +462,7 @@ def _save_map(result: VacuumMap, file: str) -> int:
           f"robot {'shown' if result.robot else 'unknown'}, "
           f"station {'shown' if result.station else 'unknown'}")
     for room in result.rooms:
-        name = room.name or f"{room.kind.replace('_', ' ')} {room.number}"
-        print(f"  {room.id:3} {name:24} {room.area:5.1f} m²")
+        print(f"  {room.id:3} {_room_name(room):24} {room.area:5.1f} m²")
     print(f"Saved as {path} - it shows the floor plan of your home, share it with care.")
     return 0
 
@@ -639,12 +687,15 @@ def control_main(argv: list[str] | None = None) -> int:
     parser.epilog += "\n" + "\n".join(
         f"  {name:16} {text}: {values}" for name, (values, text) in WITH_VALUE.items())
     parser.add_argument("command", choices=[*COMMANDS, *SETTINGS, *WITH_VALUE])
-    parser.add_argument("value", nargs="?", help="new value, only for settings and reset")
+    parser.add_argument("value", nargs="?", help="new value or rooms, not for simple commands")
+    parser.add_argument("--repeat", type=int, choices=range(1, MAX_REPEAT + 1), default=1,
+                        help="how often clean-rooms cleans each room")
     parser.add_argument("--vacuum", metavar="NAME", help="name of the robot if there are several")
     args = parser.parse_args(argv)
     if args.command in WITH_VALUE:
         fits = (args.value in RESET_ACTIONS if args.command == "reset"
-                else re.fullmatch(r"room|(area|time):[1-9]\d{0,2}", args.value or ""))
+                else re.fullmatch(r"[1-9]\d{0,2}(,[1-9]\d{0,2})*" if args.command == "clean-rooms"
+                                  else r"room|(area|time):[1-9]\d{0,2}", args.value or ""))
         if not fits:
             parser.error(f"{args.command} needs {WITH_VALUE[args.command][0]}")
         return _execute(args, _control)

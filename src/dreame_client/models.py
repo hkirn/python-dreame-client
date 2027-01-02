@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Iterable
 
 from . import codes
 from .errors import NotSupportedError
@@ -28,6 +28,13 @@ PROPERTIES: dict[str, tuple[int, int]] = {
     "wetness": _IDS["WETNESS_LEVEL"],
     "detergent": _IDS["DETERGENT_STATUS"],
 }
+
+#: Properties needed to clean single rooms, see rooms_value()
+ROOM_KEYS = tuple(_IDS[name] for name in (
+    "SUCTION_LEVEL", "WATER_VOLUME", "WETNESS_LEVEL", "CLEANING_MODE", "SELF_WASH_BASE_STATUS",
+    "CUSTOMIZED_CLEANING"))
+#: How often a room can be cleaned in one go at most
+MAX_REPEAT = 3
 
 #: name -> ((siid, piid) of the percentage, (siid, piid) of the hours left)
 CONSUMABLES: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {
@@ -478,6 +485,53 @@ def wetness_value(model: str, level: str) -> int:
     if level not in mop_humidity_levels(model):
         raise NotSupportedError(f"the mop humidity of {model} cannot be set")
     return _HUMIDITY_VALUES[level]
+
+
+def rooms_value(
+    model: str, values: dict[tuple[int, int], Any], rooms: Iterable[int], repeat: int
+) -> str:
+    """Build the parameter for cleaning single rooms with the current settings.
+
+    Args:
+        model: Model id of the robot.
+        values: Current values of ROOM_KEYS; missing entries were not reported.
+        rooms: Room.id of the rooms in the order of the cleaning.
+        repeat: How often each room is cleaned, 1 to MAX_REPEAT.
+
+    Returns:
+        JSON for CLEANING_PROPERTIES.
+
+    Raises:
+        ValueError: No room, a room twice or a wrong number.
+        NotSupportedError: The robot did not report its settings in a known way.
+    """
+    rooms = list(rooms)
+    if not rooms or len(set(rooms)) != len(rooms):
+        raise ValueError("choose at least one room, each only once")
+    if any(type(room) is not int or not 0 < room < 254 for room in rooms):
+        raise ValueError("a room is given by its id from the map")
+    if type(repeat) is not int or not 1 <= repeat <= MAX_REPEAT:
+        raise ValueError(f"a room can be cleaned 1 to {MAX_REPEAT} times")
+    suction = values.get(_IDS["SUCTION_LEVEL"])
+    if values.get(_IDS["SELF_WASH_BASE_STATUS"]) is None:
+        water = values.get(_IDS["WATER_VOLUME"])
+    elif mop_humidity_levels(model):
+        wetness = values.get(_IDS["WETNESS_LEVEL"])
+        name = _humidity(wetness) if type(wetness) is int and wetness > 0 else "moist"
+        water = MOP_HUMIDITY_LEVELS.index(name) + 1
+    else:
+        # packed, see parse_status()
+        mode = values.get(_IDS["CLEANING_MODE"])
+        water = mode >> 16 if type(mode) is int else None
+        if water not in (1, 2, 3):
+            water = None
+    if type(suction) is not int or type(water) is not int:
+        raise NotSupportedError("the robot did not report suction level and mop humidity")
+    # newer robots need the same order number for all rooms
+    ordered = values.get(_IDS["CUSTOMIZED_CLEANING"]) is None
+    return json.dumps({"selects": [[room, repeat, suction, water, number if ordered else 1]
+                                   for number, room in enumerate(rooms, 1)]},
+                      separators=(",", ":"))
 
 
 def check_wet(cleaning_mode: Any, settings: Any) -> None:

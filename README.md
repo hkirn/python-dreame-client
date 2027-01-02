@@ -102,6 +102,7 @@ Sends **one** command and shows the state three seconds later.
 | Command | Meaning |
 |---|---|
 | `start` | start cleaning **everything** with the current settings, or continue after a pause; the robot moves |
+| `clean-rooms IDS` | clean only these rooms with the current settings, e.g. `clean-rooms 1,3`; `dreame-map` shows the ids, `--repeat 2` cleans each room twice (up to 3); the robot moves |
 | `pause` | pause the cleaning |
 | `stop` | end the cleaning, the robot stays where it is |
 | `dock` | end the cleaning, the robot returns to its station |
@@ -212,6 +213,7 @@ asyncio.run(main())
 | `get_station_tasks(device)` | what the station can do now: names from `STATION_TASKS` (`empty`, `wash`, `dry`, `stop_drying`) |
 | `get_properties(device, keys)` | raw values for `(siid, piid)` pairs |
 | `start`, `pause`, `stop`, `return_to_dock`, `locate` `(device)` | commands |
+| `clean_rooms(device, rooms, repeat=1)` | clean single rooms, given by `Room.id`; only if the map has `saved` and the robot has no task |
 | `start_station_cleaning(device)` | see `can_clean_station(device)`; the robot has to be at its station |
 | `continue_washing(device)` | continue if `status.station` is `paused`; `start` does not fit then |
 | `start_station_task(device, task)` | only for a task that `get_station_tasks` has just returned |
@@ -269,6 +271,7 @@ All positions are in mm in the coordinates of the robot; y grows upwards.
 | `rooms` | list of `Room`: `id`, `name` ("" = none), `kind` (e.g. `kitchen`), `number`, `x`, `y` for a label, `area` in m² |
 | `robot`, `station` | `Position` with `x`, `y`, `angle` or `None` |
 | `tracks` | way of the robot: list of `Track` with `kind` and `points` |
+| `saved` | the robot has saved the map and knows where it is; only then single rooms can be cleaned |
 | `pixels`, `width`, `height` | one byte per pixel: `OUTSIDE`, `FLOOR`, `WALL` or the id of a room |
 | `grid_size`, `left`, `top`, `rotation` | size of a pixel, position of the first one, rotation chosen in the app |
 | `size`, `place(x, y)`, `rows()` | size of the drawing, position in it, rows of pixels; with rotation |

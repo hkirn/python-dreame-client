@@ -85,6 +85,17 @@ class DecodeTest(unittest.TestCase):
                 result = decode_map(home.pack(raw), model)
                 self.assertEqual([r.name for r in result.rooms], ["", "Büro <1>"])
 
+    def test_saved(self):
+        """Only a saved map allows cleaning single rooms."""
+        self.assertTrue(decode_map(home.pack(home.docked()), MODEL).saved)
+        self.assertTrue(decode_map(home.pack(home.cleaning()), MODEL).saved)
+        base = {"ris": 2, "rism": home.saved()}
+        for info, saved in (({"risp": 0}, False), ({"suw": 5}, False), ({"ris": 0}, False),
+                            ({"ris": 1}, False), ({"ris": 1, "oc": 1}, True), ({"suw": 1}, True)):
+            with self.subTest(info):
+                raw = home.frame(home.seen_pixels(), {**base, **info})
+                self.assertEqual(decode_map(home.pack(raw), MODEL).saved, saved)
+
     def test_encrypted(self):
         """The key arrives separately or behind the content."""
         text = home.pack(home.docked(), "key", IV)
