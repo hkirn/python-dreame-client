@@ -42,6 +42,7 @@ ENUMS = {
     "CleanupMethod": "CLEANUP_METHODS",
     "DreameVacuumDetergentStatus": "DETERGENT_STATES",
     "DreameVacuumTaskStatus": "TASK_STATES",
+    "ObstacleReason": "MISS_REASONS",
 }
 #: properties used by the library
 PROPERTIES = [

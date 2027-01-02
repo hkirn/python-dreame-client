@@ -379,6 +379,20 @@ TASK_STATES = {
     44: "placing_item_paused",
 }
 
+MISS_REASONS = {
+    2: "blocked_by_virtual_wall",
+    3: "blocked_by_door",
+    4: "blocked_by_threshold",
+    5: "blocked_by_obstacle",
+    6: "blocked_by_carpet",
+    7: "blocked_by_detected_carpet",
+    8: "blocked_by_hidden_obstacle",
+    9: "blocked_by_dynamic_obstacle",
+    10: "passage_too_low",
+    27: "step_too_low",
+    33: "failed_to_cross_threshold",
+}
+
 #: numbers from ERRORS that are only warnings
 WARNINGS = frozenset([9, 10, 20, 47, 51, 56, 68, 70, 71, 72, 82, 85, 107, 114, 117, 121,
     122, 123, 129, 213, 214])

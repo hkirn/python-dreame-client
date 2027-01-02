@@ -281,6 +281,8 @@ class Cleaning:
             CleanGenius do not record it reliably, they get "default_mode") or "cleangenius".
         suction: Suction level, e.g. "standard".
         mop: Whether mops were attached.
+        missed: Ids of the rooms the robot did not reach -> why, e.g. "blocked_by_door". The
+            names of the rooms are in the map of the cleaning.
         file: Name of the map file in the cloud with its key (personal data) or None; see
             DreameCloud.get_cleaning_map().
         raw: "siid.piid" -> value as recorded, without the names of map file and map.
@@ -297,6 +299,27 @@ class Cleaning:
     mop: bool | None
     file: str | None = field(repr=False)
     raw: dict[str, Any] = field(repr=False)
+    missed: dict[int, str] = field(default_factory=dict)
+
+
+def missed_rooms(value: Any) -> dict[int, str]:
+    """Read which rooms the robot did not reach.
+
+    Args:
+        value: List of ``[room, reason, ...]``, also as JSON text, or None.
+
+    Returns:
+        Room id -> reason. Entries with an unknown reason are left out as in the original; the
+        r2469x records some with 0, their meaning is not known.
+    """
+    try:
+        entries = json.loads(value) if isinstance(value, str) else value
+    except ValueError:
+        return {}
+    return {entry[0]: codes.MISS_REASONS[entry[1]]
+            for entry in (entries if isinstance(entries, list) else [])
+            if isinstance(entry, list) and len(entry) > 1
+            and type(entry[0]) is int and type(entry[1]) is int and entry[1] in codes.MISS_REASONS}
 
 
 def parse_cleaning(model: str, text: Any) -> Cleaning | None:
@@ -334,8 +357,9 @@ def parse_cleaning(model: str, text: Any) -> Cleaning | None:
         ended = details.get("abnormal_end")
         reason = (json.loads(ended) if isinstance(ended, str) else ended or [0])[0]
         method = details.get("cmc")
+        missed = missed_rooms(details.get("area_clean_detail"))
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
-        reason = method = None
+        reason, method, missed = None, None, {}
     if method == 1 and _code(model) in codes.MODEL_FEATURES["CLEANGENIUS"]:
         method = 0          # these models always record "customized", also for normal cleanings
     tank = get("WATER_TANK")
@@ -353,6 +377,7 @@ def parse_cleaning(model: str, text: Any) -> Cleaning | None:
         file=get("CLEAN_LOG_FILE_NAME", str) or None,
         raw={f"{s}.{p}": value for (s, p), value in sorted(found.items())
              if (s, p) not in private},
+        missed=missed,
     )
 
 

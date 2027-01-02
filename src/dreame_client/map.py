@@ -23,6 +23,7 @@ from typing import Any
 from . import codes
 from ._aes import decrypt_cbc
 from .errors import ServerError
+from .models import missed_rooms
 
 #: Values of VacuumMap.pixels besides the ids of the rooms
 OUTSIDE, FLOOR, WALL = 0, 254, 255
@@ -104,6 +105,8 @@ class VacuumMap:
             its rooms can be cleaned one by one.
         active: Ids of the rooms that are cleaned now if VacuumStatus.task is "rooms";
             otherwise those of an earlier cleaning.
+        missed: Ids of the rooms the robot did not reach in the cleaning of the map -> why,
+            e.g. "blocked_by_door".
     """
 
     width: int
@@ -119,6 +122,7 @@ class VacuumMap:
     tracks: tuple[Track, ...] = field(default=(), repr=False)
     saved: bool = False
     active: tuple[int, ...] = ()
+    missed: dict[int, str] = field(default_factory=dict)
 
     @property
     def size(self) -> tuple[int, int]:
@@ -381,7 +385,10 @@ def _decode(raw: bytes, new_format: bool) -> VacuumMap:
     known = {room.id for room in result.rooms}
     active = tuple(entry[0] for entry in chosen
                    if isinstance(entry, list) and entry and entry[0] in known)
-    return replace(result, active=active, saved=saved and not temporary and info.get("risp") != 0)
+    missed = {room: reason for room, reason in missed_rooms(info.get("area_clean_detail")).items()
+              if room in known}
+    return replace(result, active=active, missed=missed,
+                   saved=saved and not temporary and info.get("risp") != 0)
 
 
 def _shape(new: VacuumMap, base: VacuumMap) -> VacuumMap:

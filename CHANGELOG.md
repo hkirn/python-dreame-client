@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0 – 2027-01-02
+
+- `Cleaning.missed` and `VacuumMap.missed` name the rooms the robot did not reach and why, e.g.
+  `blocked_by_door`; `dreame-history` and `dreame-map` show them
+
 ## 0.13.0 – 2027-01-02
 
 - `VacuumStatus.task` tells whether the robot cleans everything, rooms, zones or spots

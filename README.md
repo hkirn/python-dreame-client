@@ -260,6 +260,7 @@ All names are listed in [codes.py](src/dreame_client/codes.py).
 | `kind` | e.g. `cleaning` (everything), `segment_cleaning` (rooms), `zone_cleaning` |
 | `result`, `reason` | `completed`, `interrupted`, `manually_ended`, `failed`; why it was interrupted |
 | `method`, `suction`, `mop` | e.g. `cleangenius`; suction level; whether mops were attached |
+| `missed` | rooms the robot did not reach: id -> reason, e.g. `blocked_by_door` |
 | `file` | map file in the cloud (personal data) or `None` |
 | `raw` | `"siid.piid"` → recorded value |
 
@@ -274,6 +275,7 @@ All positions are in mm in the coordinates of the robot; y grows upwards.
 | `tracks` | way of the robot: list of `Track` with `kind` and `points` |
 | `saved` | the robot has saved the map and knows where it is; only then single rooms can be cleaned |
 | `active` | ids of the rooms that are cleaned now if `status.task` is `rooms`; otherwise those of an earlier cleaning |
+| `missed` | rooms the robot did not reach in this cleaning: id -> reason, e.g. `blocked_by_door` |
 | `pixels`, `width`, `height` | one byte per pixel: `OUTSIDE`, `FLOOR`, `WALL` or the id of a room |
 | `grid_size`, `left`, `top`, `rotation` | size of a pixel, position of the first one, rotation chosen in the app |
 | `size`, `place(x, y)`, `rows()` | size of the drawing, position in it, rows of pixels; with rotation |

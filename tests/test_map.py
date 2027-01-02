@@ -104,6 +104,16 @@ class DecodeTest(unittest.TestCase):
                 raw = home.frame(home.seen_pixels(), {"ris": 2, "rism": home.saved(), "sa": given})
                 self.assertEqual(decode_map(home.pack(raw), MODEL).active, active)
 
+    def test_missed(self):
+        """Rooms that were not reached, as list or text; wrong entries are left out."""
+        for given, missed in (([[2, 3], [1, 0]], {2: "blocked_by_door"}), ("[[1,5,10,20]]",
+                              {1: "blocked_by_obstacle"}), ([[9, 3], [], [1], 4, ["1", 3]], {}),
+                              ("", {}), ("{", {}), (None, {}), (7, {})):
+            with self.subTest(given):
+                raw = home.frame(home.seen_pixels(), {"ris": 2, "rism": home.saved(),
+                                                      "area_clean_detail": given})
+                self.assertEqual(decode_map(home.pack(raw), MODEL).missed, missed)
+
     def test_encrypted(self):
         """The key arrives separately or behind the content."""
         text = home.pack(home.docked(), "key", IV)

@@ -264,6 +264,7 @@ Alle Namen stehen in [codes.py](src/dreame_client/codes.py).
 | `kind` | z. B. `cleaning` (alles), `segment_cleaning` (Räume), `zone_cleaning` |
 | `result`, `reason` | `completed`, `interrupted`, `manually_ended`, `failed`; Grund der Unterbrechung |
 | `method`, `suction`, `mop` | z. B. `cleangenius`; Saugstufe; ob Mopps angebracht waren |
+| `missed` | Räume, die der Roboter nicht erreicht hat: Nummer -> Grund, z. B. `blocked_by_door` |
 | `file` | Kartendatei in der Cloud (persönliche Daten) oder `None` |
 | `raw` | `"siid.piid"` → aufgezeichneter Wert |
 
@@ -278,6 +279,7 @@ Alle Positionen sind in mm in den Koordinaten des Roboters; y wächst nach oben.
 | `tracks` | Weg des Roboters: Liste von `Track` mit `kind` und `points` |
 | `saved` | der Roboter hat die Karte gespeichert und weiß, wo er ist; nur dann lassen sich einzelne Räume reinigen |
 | `active` | Nummern der Räume, die gerade gereinigt werden, wenn `status.task` `rooms` ist; sonst die einer früheren Reinigung |
+| `missed` | Räume, die der Roboter bei dieser Reinigung nicht erreicht hat: Nummer -> Grund, z. B. `blocked_by_door` |
 | `pixels`, `width`, `height` | ein Byte je Bildpunkt: `OUTSIDE`, `FLOOR`, `WALL` oder die `id` eines Raums |
 | `grid_size`, `left`, `top`, `rotation` | Größe eines Bildpunkts, Position des ersten, in der App gewählte Drehung |
 | `size`, `place(x, y)`, `rows()` | Größe der Zeichnung, Position darin, Zeilen der Bildpunkte; mit Drehung |

@@ -462,7 +462,9 @@ def _save_map(result: VacuumMap, file: str) -> int:
           f"robot {'shown' if result.robot else 'unknown'}, "
           f"station {'shown' if result.station else 'unknown'}")
     for room in result.rooms:
-        print(f"  {room.id:3} {_room_name(room):24} {room.area:5.1f} m²")
+        reason = result.missed.get(room.id)
+        print(f"  {room.id:3} {_room_name(room):24} {room.area:5.1f} m²"
+              + (f"  not reached: {reason.replace('_', ' ')}" if reason else ""))
     print(f"Saved as {path} - it shows the floor plan of your home, share it with care.")
     return 0
 
@@ -478,7 +480,8 @@ def _line(number: int, cleaning: Cleaning) -> str:
                None if cleaning.method == "default_mode" else cleaning.method,
                cleaning.suction, None if cleaning.mop is None else
                "with mops" if cleaning.mop else "without mops",
-               None if cleaning.file else "no map"]
+               None if cleaning.file else "no map",
+               f"{len(cleaning.missed)} rooms not reached" if cleaning.missed else None]
     return (f"{number:3}  {time.strftime('%Y-%m-%d %H:%M', time.localtime(cleaning.start))}  "
             f"{'?' if cleaning.area is None else cleaning.area:>4} m²  "
             f"{'?' if cleaning.minutes is None else cleaning.minutes:>4} min  "

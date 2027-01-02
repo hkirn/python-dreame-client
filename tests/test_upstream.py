@@ -282,12 +282,13 @@ class UpstreamTest(unittest.TestCase):
         scope = {name: Any_ for name in names if name[0].isupper()}
         scope |= {"json": json, "piid": "piid", "Dict": Dict, "PIID": lambda prop, _: prop,
                   "datetime": mock.Mock(fromtimestamp=lambda value: value),
+                  "ObstacleReason": self.numbers("ObstacleReason"),
                   "DreameVacuumProperty": mock.Mock(**{
                       name: ids[1] for name, ids in codes.PROPERTY_IDS.items() if ids[0] == 4})}
         exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
         items = [{"piid": p, "value": v} for p, v in {
             1: 18, 2: 37, 3: 65, 4: 2, 6: 1, 8: 1766000000, 9: "file,key", 13: 0,
-            10: '{"cmc":2,"abnormal_end":"[25,1]"}'}.items()]
+            10: '{"cmc":2,"abnormal_end":"[25,1]","area_clean_detail":"[[2,3],[5,0],[4,33,1,2],[6,99]]"}'}.items()]
         theirs, ours = scope["CleaningHistory"](items, {}), parse_cleaning(
             "dreame.vacuum.r2469x", json.dumps(items))
         self.assertEqual((ours.start, ours.minutes, ours.area, ours.file),
@@ -299,6 +300,9 @@ class UpstreamTest(unittest.TestCase):
              codes.CLEANING_RESULTS[theirs.cleaning_status],
              codes.INTERRUPT_REASONS[theirs.task_interrupt_reason],
              codes.CLEANUP_METHODS[theirs.cleanup_method]))
+        self.assertEqual(ours.missed, {2: "blocked_by_door", 4: "failed_to_cross_threshold"})
+        self.assertEqual(ours.missed, {room: codes.MISS_REASONS[value[0]]
+                                       for room, value in theirs.blocked_segments.items()})
 
     def test_clear_warning(self):
         """The same warnings can be confirmed, with the same parameter."""
