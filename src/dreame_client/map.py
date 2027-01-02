@@ -102,6 +102,8 @@ class VacuumMap:
         tracks: Way of the current or last cleaning.
         saved: Whether the robot has saved this map and knows where it is on it. Only then
             its rooms can be cleaned one by one.
+        active: Ids of the rooms that are cleaned now if VacuumStatus.task is "rooms";
+            otherwise those of an earlier cleaning.
     """
 
     width: int
@@ -116,6 +118,7 @@ class VacuumMap:
     station: Position | None = None
     tracks: tuple[Track, ...] = field(default=(), repr=False)
     saved: bool = False
+    active: tuple[int, ...] = ()
 
     @property
     def size(self) -> tuple[int, int]:
@@ -374,7 +377,11 @@ def _decode(raw: bytes, new_format: bool) -> VacuumMap:
     # "ris" 1: as 2 in the station; "risp" 0: new map, "suw" 5 or 6: temporary map
     saved = state == 2 or (state == 1 and base is not None and bool(info.get("oc")))
     temporary = info.get("suw") in (5, 6) and info.get("fsm") is None
-    return replace(result, saved=saved and not temporary and info.get("risp") != 0)
+    chosen = info.get("sa") if isinstance(info.get("sa"), list) else []
+    known = {room.id for room in result.rooms}
+    active = tuple(entry[0] for entry in chosen
+                   if isinstance(entry, list) and entry and entry[0] in known)
+    return replace(result, active=active, saved=saved and not temporary and info.get("risp") != 0)
 
 
 def _shape(new: VacuumMap, base: VacuumMap) -> VacuumMap:

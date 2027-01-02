@@ -27,6 +27,7 @@ PROPERTIES: dict[str, tuple[int, int]] = {
     "switches": _IDS["AUTO_SWITCH_SETTINGS"],
     "wetness": _IDS["WETNESS_LEVEL"],
     "detergent": _IDS["DETERGENT_STATUS"],
+    "task": _IDS["TASK_STATUS"],
 }
 
 #: Properties needed to clean single rooms, see rooms_value()
@@ -43,6 +44,16 @@ CONSUMABLES: dict[str, tuple[tuple[int, int], tuple[int, int]]] = {
     "filter": (_IDS["FILTER_LEFT"], _IDS["FILTER_TIME_LEFT"]),
     "sensors": (_IDS["SENSOR_DIRTY_LEFT"], _IDS["SENSOR_DIRTY_TIME_LEFT"]),
     "mop_pad": (_IDS["MOP_PAD_LEFT"], _IDS["MOP_PAD_TIME_LEFT"]),
+}
+
+#: VacuumStatus.task -> names in codes.TASK_STATES, without the endings for the kinds of pauses
+_TASKS = {
+    "none": ("completed", "docking_paused"),
+    "complete": ("auto_cleaning", "map_cleaning", "mopping", "auto_mopping", "auto_docking",
+                 "custom_cleaning"),
+    "rooms": ("segment_cleaning", "segment_mopping", "segment_docking", "area_cleaning"),
+    "zones": ("zone_cleaning", "zone_mopping", "zone_docking"),
+    "spots": ("spot_cleaning",),
 }
 
 #: Cleaning mode in the lowest two bits of robots that lift their mop pads
@@ -216,6 +227,9 @@ class VacuumStatus:
             a while after the end and then resets it to 0.
         cleaning_time: Duration in min of the current cleaning, reset like cleaned_area.
         station: What the station does with the mops, e.g. "drying".
+        task: What the robot has been told to do: "none", "complete" (clean everything),
+            "rooms", "zones", "spots" or "other". It stays during a pause and while the mops
+            are washed in between.
         detergent: "installed", "low_detergent" (refill it soon; the robot reports no error
             for this) or "disabled"; None if the station of the model has none.
         consumables: Name of the wearing part -> remaining life.
@@ -241,6 +255,7 @@ class VacuumStatus:
     cleaned_area: int | None
     cleaning_time: int | None
     station: str | None
+    task: str | None
     detergent: str | None
     consumables: dict[str, Consumable]
     raw: dict[str, Any]
@@ -791,6 +806,19 @@ def _error_code(values: dict[tuple[int, int], Any], model: str, charging: bool) 
     return None if code is None else relevant(code)
 
 
+def _task(value: Any) -> str | None:
+    """Name the kind of a task.
+
+    Args:
+        value: Value of TASK_STATUS or None.
+    """
+    if type(value) is not int:
+        return None
+    name = codes.TASK_STATES.get(value, "")
+    short = name.removesuffix("_paused").removesuffix("_washing")
+    return next((kind for kind, names in _TASKS.items() if name in names or short in names), "other")
+
+
 def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus:
     """Convert raw property values into a status.
 
@@ -855,6 +883,7 @@ def parse_status(model: str, values: dict[tuple[int, int], Any]) -> VacuumStatus
         cleaned_area=raw["cleaned_area"],
         cleaning_time=raw["cleaning_time"],
         station=_name(codes.STATION_STATES, raw["station"]),
+        task=_task(raw["task"]),
         detergent=detergent,
         consumables=parse_consumables(values),
         raw={f"{s}.{p}": value for (s, p), value in sorted(values.items())},

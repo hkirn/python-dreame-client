@@ -96,6 +96,14 @@ class DecodeTest(unittest.TestCase):
                 raw = home.frame(home.seen_pixels(), {**base, **info})
                 self.assertEqual(decode_map(home.pack(raw), MODEL).saved, saved)
 
+    def test_active(self):
+        """The rooms of the current cleaning; unknown ones and wrong entries are left out."""
+        for given, active in (([[2, 1, 1, 2, 1], [1, 1]], (2, 1)), ([[9], [], 3, [1]], (1,)),
+                              (None, ()), ("x", ())):
+            with self.subTest(given):
+                raw = home.frame(home.seen_pixels(), {"ris": 2, "rism": home.saved(), "sa": given})
+                self.assertEqual(decode_map(home.pack(raw), MODEL).active, active)
+
     def test_encrypted(self):
         """The key arrives separately or behind the content."""
         text = home.pack(home.docked(), "key", IV)

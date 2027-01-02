@@ -245,6 +245,7 @@ A value the robot did not report is `None`. Unknown numbers appear as
 | `cleangenius`, `room_settings` | on = the robot ignores `cleaning_mode` and `suction` |
 | `cleaned_area`, `cleaning_time` | m² and min of the current cleaning; reset to 0 some time after the end |
 | `station` | what the station does with the mops, e.g. `idle`, `washing`, `drying` |
+| `task` | `none`, `complete` (everything), `rooms`, `zones`, `spots` or `other`; stays during a pause and while the mops are washed in between |
 | `detergent` | `installed`, `low_detergent` (refill it soon) or `disabled` |
 | `consumables` | name → `Consumable(percent, hours)` |
 | `raw` | `"siid.piid"` → value as sent by the robot |
@@ -272,6 +273,7 @@ All positions are in mm in the coordinates of the robot; y grows upwards.
 | `robot`, `station` | `Position` with `x`, `y`, `angle` or `None` |
 | `tracks` | way of the robot: list of `Track` with `kind` and `points` |
 | `saved` | the robot has saved the map and knows where it is; only then single rooms can be cleaned |
+| `active` | ids of the rooms that are cleaned now if `status.task` is `rooms`; otherwise those of an earlier cleaning |
 | `pixels`, `width`, `height` | one byte per pixel: `OUTSIDE`, `FLOOR`, `WALL` or the id of a room |
 | `grid_size`, `left`, `top`, `rotation` | size of a pixel, position of the first one, rotation chosen in the app |
 | `size`, `place(x, y)`, `rows()` | size of the drawing, position in it, rows of pixels; with rotation |

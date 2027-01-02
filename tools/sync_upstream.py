@@ -41,6 +41,7 @@ ENUMS = {
     "TaskInterruptReason": "INTERRUPT_REASONS",
     "CleanupMethod": "CLEANUP_METHODS",
     "DreameVacuumDetergentStatus": "DETERGENT_STATES",
+    "DreameVacuumTaskStatus": "TASK_STATES",
 }
 #: properties used by the library
 PROPERTIES = [

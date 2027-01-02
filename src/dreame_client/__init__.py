@@ -35,7 +35,7 @@ from .models import (
     mop_wash_limits,
 )
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 __all__ = [
     "FLOOR", "OUTSIDE", "WALL", "Position", "Room", "Track", "VacuumMap",

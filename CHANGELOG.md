@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.0 – 2027-01-02
+
+- `VacuumStatus.task` tells whether the robot cleans everything, rooms, zones or spots
+- `VacuumMap.active` names the rooms that are cleaned now
+
 ## 0.12.0 – 2027-01-02
 
 - `clean_rooms(device, rooms, repeat=1)` cleans single rooms; `dreame-control clean-rooms 1,3`

@@ -375,6 +375,30 @@ class UpstreamTest(unittest.TestCase):
                         cleaning_mode_value("dreame.vacuum.r2469x", current, mode),
                         obj._update_cleaning_mode(number))
 
+    def test_task(self):
+        """The same kind of task as in the original, for every number."""
+        source = sync_upstream.find_class(sync_upstream.parse("dreame/device.py"),
+                                          "DreameVacuumDeviceStatus")
+        module = ast.parse("class Original: pass")
+        kinds = {"segment_cleaning": "rooms", "zone_cleaning": "zones", "spot_cleaning": "spots"}
+        module.body[0].body = [n for n in source.body if getattr(n, "name", "") in
+                               {*kinds, "started"}]
+        tasks = self.numbers("DreameVacuumTaskStatus")
+        scope = {"DreameVacuumTaskStatus": tasks, "DreameVacuumStatus": mock.Mock()}
+        exec(compile(ast.fix_missing_locations(module), "original", "exec"), scope)
+        for task in tasks:
+            obj = scope["Original"]()
+            obj.task_status, obj.status, obj.cleaning_paused = task, None, False
+            ours = parse_status("dreame.vacuum.r2469x", {(4, 7): task.value}).task
+            self.assertEqual(ours != "none", obj.started, task)
+            for name, kind in kinds.items():
+                # the original only knows 32 as "rooms" where it continues a cleaning
+                if task.value != 32:
+                    self.assertEqual(ours == kind, getattr(obj, name), task)
+        self.assertEqual([parse_status("dreame.vacuum.r2469x", {(4, 7): n}).task
+                          for n in (1, 6, 31, 32, 27, 99, None)],
+                         ["complete"] * 3 + ["rooms", "other", "other", None])
+
     def test_clean_rooms(self):
         """The same parameters for all mop humidities, for old and new robots."""
         source = sync_upstream.find_class(sync_upstream.parse("dreame/device.py"),

@@ -249,6 +249,7 @@ Werte, die der Roboter nicht meldet, sind `None`. Unbekannte Nummern erscheinen 
 | `cleangenius`, `room_settings` | aktiv = der Roboter übergeht `cleaning_mode` und `suction` |
 | `cleaned_area`, `cleaning_time` | m² und min der laufenden Reinigung; einige Zeit nach dem Ende wieder 0 |
 | `station` | was die Station mit den Mopps macht, z. B. `idle`, `washing`, `drying` |
+| `task` | `none`, `complete` (alles), `rooms`, `zones`, `spots` oder `other`; bleibt bei einer Pause und während einer Moppwäsche zwischendurch |
 | `detergent` | `installed`, `low_detergent` (bald nachfüllen) oder `disabled` |
 | `consumables` | Name → `Consumable(percent, hours)` |
 | `raw` | `"siid.piid"` → Wert, wie ihn der Roboter sendet |
@@ -276,6 +277,7 @@ Alle Positionen sind in mm in den Koordinaten des Roboters; y wächst nach oben.
 | `robot`, `station` | `Position` mit `x`, `y`, `angle` oder `None` |
 | `tracks` | Weg des Roboters: Liste von `Track` mit `kind` und `points` |
 | `saved` | der Roboter hat die Karte gespeichert und weiß, wo er ist; nur dann lassen sich einzelne Räume reinigen |
+| `active` | Nummern der Räume, die gerade gereinigt werden, wenn `status.task` `rooms` ist; sonst die einer früheren Reinigung |
 | `pixels`, `width`, `height` | ein Byte je Bildpunkt: `OUTSIDE`, `FLOOR`, `WALL` oder die `id` eines Raums |
 | `grid_size`, `left`, `top`, `rotation` | Größe eines Bildpunkts, Position des ersten, in der App gewählte Drehung |
 | `size`, `place(x, y)`, `rows()` | Größe der Zeichnung, Position darin, Zeilen der Bildpunkte; mit Drehung |
